@@ -9,10 +9,13 @@ This is "citation-verified with abstention", not "zero hallucination": the error
 evaluated on the dev split** (`reports/stage3-dev.md`). The held-out test split has not been run.
 The relevance check is evaluated on dev too, and so is the full pipeline on golden set v2 dev
 (`reports/verified-dev-v2.md`), where it does clearly worse than on v1. The semantic cache (Stage 4)
-passed its false-hit check. The v2 gate and test splits have not been run.
+passed its false-hit check. The v2 test split has not been run.
 The Stage 5 experiment runner is built and five trials have run on golden set v2 revision 1; none
 passed (`reports/experiments/clause.md`). On revision 2 `complete-quotes`
-won on dev (35/83 right against 29/83, 16 risky answers against 22); its gate run is still to come.
+won on dev (35/83 right against 29/83, 16 risky answers against 22) and passed its one
+gate run (27/66 right against 18/66, 16 risky answers against 25, 4/35 false answers against 5/35;
+`reports/experiments/gate-complete-quotes.md`). The false-answer rate on gate (11%) is higher than on
+dev (2%), so false answers are the next target.
 Not yet built: LangGraph, API, UI, tracing, CI gate, Docker.
 
 **Running on a Windows laptop, offline?** See `README_LOCAL.md` (model scanner, `tasks.ps1`,

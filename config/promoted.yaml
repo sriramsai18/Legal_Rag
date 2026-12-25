@@ -1,3 +1,8 @@
 # Settings that won on dev and passed the gate split. Do not edit by hand: use
 # `.\tasks.ps1 promote` and `.\tasks.ps1 rollback`.
-promoted: []
+promoted:
+- name: complete-quotes
+  gate_key: bf0eace0a21d
+  set:
+    answer:
+      complete_quotes: true
