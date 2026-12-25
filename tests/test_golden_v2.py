@@ -16,10 +16,14 @@ from legalrag.eval.build_golden import (
 )
 from legalrag.eval.build_golden_v2 import (
     ATTACKS,
+    AUTHOR_REVIEWED,
+    DROPPED_DOCS,
     DROPPED_LABELS,
     EXTRA_ABSENCE,
     N_CONTRACTS,
+    ONE_OWNER,
     SECOND_WORDING,
+    SHARED_OWNERSHIP,
     SPLIT_DOCS,
     assign_company_splits,
     build_golden_v2,
@@ -69,6 +73,22 @@ def test_dropped_labels_are_gone(shipped: GoldenSet) -> None:
             )
 
 
+def test_partly_labelled_contracts_are_not_asked_about(shipped: GoldenSet) -> None:
+    docs = {d for q in shipped.questions for d in q.doc_ids}
+    assert not any(d.startswith(p) for d in docs for p in DROPPED_DOCS)
+
+
+def test_only_the_reviewed_questions_say_a_human_reviewed_them(shipped: GoldenSet) -> None:
+    assert {q.id for q in shipped.questions if q.human_reviewed} == AUTHOR_REVIEWED
+    sheet = (ROOT / "golden" / "HUMAN_REVIEW_30.md").read_text(encoding="utf-8")
+    rows = {
+        r.split(" ", 1)[0]: re.search(r"^Verdict:\s*(\w*)", r, re.MULTILINE)
+        for r in re.split(r"^## \d+\. ", sheet, flags=re.MULTILINE)[1:]
+    }
+    ok = {i for i, m in rows.items() if m and m.group(1).upper() == "OK"}
+    assert ok >= AUTHOR_REVIEWED
+
+
 def test_wordings_and_attacks_cover_every_split() -> None:
     assert set(SECOND_WORDING) == {*ANSWERABLE_QUESTIONS, *ABSENCE_PATTERNS}
     assert set(EXTRA_ABSENCE) <= set(ABSENCE_PATTERNS)
@@ -87,6 +107,8 @@ def test_v2_is_reproducible_and_absence_holds(shipped: GoldenSet) -> None:
             text = contracts[title_of[q.doc_ids[0]]].context
             for pattern in re.findall(r"regex /(.+)/i has 0 matches", "\n".join(q.checks)):
                 assert not re.search(pattern, text, re.IGNORECASE), q.id
+            if f"'{SHARED_OWNERSHIP}'" in q.checks[0]:
+                assert not re.search(ONE_OWNER, text, re.IGNORECASE), q.id
 
 
 def test_selection_skips_v1_companies_scans_and_duplicates() -> None:

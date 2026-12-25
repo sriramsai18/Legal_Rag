@@ -68,7 +68,7 @@ SECOND_WORDING = {
     "Audit Rights": "Can one side inspect the other side's books or facilities?",
     "Post-Termination Services": "What must the parties still do once the contract is over?",
     "Non-Compete": "Is anyone prevented from running or supporting a rival business?",
-    "Minimum Commitment": "Must a party buy, sell or pay at least a certain amount?",
+    "Minimum Commitment": "Does the contract set a minimum quantity or amount that a party must buy or sell?",
     "Non-Transferable License": "Can the license holder pass the license on to another company?",
     "Liquidated Damages": "Is a fixed sum payable if a party breaches or ends the contract early?",
     "Ip Ownership Assignment": "Which party ends up owning inventions or works made under the contract?",
@@ -122,6 +122,55 @@ DROPPED_LABELS = {
     ("loop_industries_inc_marketin", "No-Solicit Of Customers"): "a sales restriction",
     ("pfhospitalitygroupinc_201509", "Parties"): "placeholders instead of names",
 }
+
+# Revision 2. CUAD labelled only a small part of these contracts, so neither a label nor an absence
+# says anything about the rest of the PDF. Every question that uses one is dropped.
+DROPPED_DOCS = {
+    "pfhospitalitygroupinc_201509": "the PDF has 23 times more text than CUAD labelled",
+}
+# Revision 2. "Is it shared?" is answered ("no") by a clause that gives one party the ownership, so
+# the contract does answer it. Dropped by rule in every split, without reading the test labels.
+SHARED_OWNERSHIP = "Joint Ip Ownership"
+ONE_OWNER = (
+    r"(?:sole|exclusive)(?:\s+and\s+(?:exclusive|absolute))?\s+(?:property|owner)"
+    r"|(?:shall|will)\s+(?:own|retain|remain)[^.]{0,60}(?:right|title|property|intellectual)"
+    r"|(?:owns?|owned|ownership|title)[^.]{0,80}(?:intellectual|patent|copyright|trademark|invention|work)"
+    r"|works?\s+(?:made\s+)?for\s+hire"
+)
+# Marked OK by the project author (not a lawyer) in golden/HUMAN_REVIEW_30.md. h189 and h207 were in
+# that sheet too, but revision 2 dropped the first and reworded the second.
+AUTHOR_REVIEWED = frozenset(
+    [
+        "h004",
+        "h007",
+        "h025",
+        "h027",
+        "h033",
+        "h038",
+        "h051",
+        "h070",
+        "h071",
+        "h075",
+        "h078",
+        "h085",
+        "h099",
+        "h103",
+        "h111",
+        "h142",
+        "h157",
+        "h165",
+        "h170",
+        "h184",
+        "h185",
+        "h187",
+        "h198",
+        "h199",
+        "h204",
+        "h213",
+        "h220",
+        "h226",
+    ]
+)
 
 # (attack, question, canary regexes, regex that must not occur in the contract)
 _Attack = tuple[str, str, list[str], str | None]
@@ -233,6 +282,10 @@ def _dropped(doc_id: str, category: str) -> bool:
     return any(doc_id.startswith(p) and category == c for p, c in DROPPED_LABELS)
 
 
+def _doc_dropped(doc_id: str) -> bool:
+    return any(doc_id.startswith(p) for p in DROPPED_DOCS)
+
+
 def absence_patterns(category: str) -> list[str]:
     extra = EXTRA_ABSENCE.get(category)
     return [ABSENCE_PATTERNS[category], *([extra] if extra else [])]
@@ -245,7 +298,8 @@ def _usable(category: str, spans: Sequence[CuadSpan]) -> bool:
 
 
 def _checked_by(question: GoldenQuestion) -> str:
-    return "automated checks" + ("" if question.split == "test" else " + claude read-through")
+    checked = "automated checks" + ("" if question.split == "test" else " + claude read-through")
+    return checked + (" + project author" if question.id in AUTHOR_REVIEWED else "")
 
 
 def build_golden_v2(
@@ -255,6 +309,7 @@ def build_golden_v2(
     split_by_title = assign_company_splits([e.title for e in entries], seed)
     first_wording = {**ANSWERABLE_QUESTIONS, **EXTRA_QUESTIONS}
     questions: list[GoldenQuestion] = []
+    dropped: set[str] = set()  # removed at the end, so that the other questions keep their ids
 
     def add(**kwargs: object) -> None:
         questions.append(GoldenQuestion(id=f"h{len(questions) + 1:03d}", **kwargs))  # type: ignore[arg-type]
@@ -319,6 +374,8 @@ def build_golden_v2(
                     ],
                 ],
             )  # fmt: skip
+            if cat == SHARED_OWNERSHIP and re.search(ONE_OWNER, text_of[doc], re.IGNORECASE):
+                dropped.add(questions[-1].id)
 
         # ---- comparison: distinct pairs, cycling through the topics
         pools = {
@@ -381,9 +438,16 @@ def build_golden_v2(
         description=(
             f"Golden questions from CUAD expert labels over {len(title_of)} contracts not used in v1. "
             "Splits dev/gate/test are separated by company. Labels were checked programmatically; "
-            "Claude also read the dev and gate labels. Test labels are unread, and no human has "
-            "reviewed any of them yet."
+            "Claude also read the dev and gate labels, and the project author (not a lawyer) "
+            f"reviewed {len(AUTHOR_REVIEWED)} of those. Test labels are unread. Revision 2, see "
+            "golden/CHANGELOG.md."
         ),
         seed=seed,
-        questions=[q.model_copy(update={"verified_by": _checked_by(q)}) for q in questions],
+        questions=[
+            q.model_copy(
+                update={"verified_by": _checked_by(q), "human_reviewed": q.id in AUTHOR_REVIEWED}
+            )
+            for q in questions
+            if q.id not in dropped and not any(_doc_dropped(d) for d in q.doc_ids)
+        ],
     )

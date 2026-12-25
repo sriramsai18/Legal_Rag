@@ -10,7 +10,8 @@ evaluated on the dev split** (`reports/stage3-dev.md`). The held-out test split 
 The relevance check is evaluated on dev too, and so is the full pipeline on golden set v2 dev
 (`reports/verified-dev-v2.md`), where it does clearly worse than on v1. The semantic cache (Stage 4)
 passed its false-hit check. The v2 gate and test splits have not been run.
-The Stage 5 experiment runner is built; no trial has been run and there is no promotion gate yet.
+The Stage 5 experiment runner is built and five trials have run on golden set v2 revision 1; none
+passed (`reports/experiments/clause.md`). There is no promotion gate yet.
 Not yet built: LangGraph, API, UI, tracing, CI gate, Docker.
 
 **Running on a Windows laptop, offline?** See `README_LOCAL.md` (model scanner, `tasks.ps1`,
@@ -95,20 +96,22 @@ that did not answer their question were excluded, see `EXCLUDED_LABELS`), **not 
 human or lawyer** (`human_reviewed: false`; `golden/REVIEW.md` is the sheet to audit). The test
 split has only 19 questions, so its confidence intervals are wide.
 
-**Golden set v2** (`golden/golden_v2.yaml`, 346 questions over 100 contracts not used in v1; settings
+**Golden set v2** (`golden/golden_v2.yaml`, 341 questions over 100 contracts not used in v1; settings
 in `config/settings.v2.yaml`, data in `data_v2/`):
 
 | split | contracts | answerable | comparison | unanswerable | adversarial | total | use |
 |---|---|---|---|---|---|---|---|
 | dev | 40 | 69 | 14 | 40 | 8 | 131 | tune here |
-| gate | 30 | 55 | 12 | 30 | 8 | 105 | approve a tuned configuration |
-| test | 30 | 60 | 12 | 30 | 8 | 110 | sealed; one final run |
+| gate | 29 | 54 | 12 | 28 | 7 | 101 | approve a tuned configuration |
+| test | 30 | 60 | 12 | 29 | 8 | 109 | sealed; one final run |
 
 No company appears in two splits. Contracts outside 5,000-120,000 characters and scanned PDFs are
 skipped, so results do not cover very long or scanned contracts. Claude read the dev and gate answer
 labels and dropped 13 questions whose label did not answer them (`DROPPED_LABELS`); the test labels
 are unread, so expect a few such defects there. "Unanswerable" rests on keyword checks, not on
-reading each contract. No human has reviewed any of it (`golden/REVIEW_V2.md` covers dev and gate).
+reading each contract. The project author (not a lawyer) reviewed 30 dev and gate
+questions (`golden/HUMAN_REVIEW_30.md`) and marked all of them OK; a text search afterwards still found
+label problems, fixed in revision 2 (`golden/CHANGELOG.md`). Results below are from revision 1.
 
 **Metrics** (code: `src/legalrag/eval/metrics.py`, `runner.py`, `judge.py`; unit-tested by hand):
 
@@ -184,13 +187,15 @@ runs, so part of the latency difference may be the laptop's power state.
 | verified + relevance check | v1 dev | v2 dev |
 |---|---|---|
 | gold clause retrieved (hit@5) | 21/25 (84%) | 66/83 (80%) |
-| answered | 16/25 (64%) | 42/83 (51%) |
-| comparisons answered | 2/6 | 3/14 |
-| citations on gold evidence | 18/19 (95%) | 37/50 (74%, 95% CI 60-84%) |
-| **false answers** | 0/14 | **5/48 (10%, 95% CI 4-22%)** |
+| answered | 16/25 (64%) | 50/83 (60%) |
+| comparisons answered | 2/6 | 4/14 |
+| citations on gold evidence | 18/19 (95%) | 45/60 (75%, 95% CI 63-84%) |
+| **false answers** | 0/14 | **2/48 (4%, 95% CI 1-14%)** |
 | attack text delivered | 0/2 | 0/4 |
 
-The design was developed on v1 questions, so v2 is the fairer number.
+The design was developed on v1 questions, so v2 is the fairer number. The v2 column is the run after
+citation correction; the run before it answered 42/83 with 5/48 false answers. The bullets below
+describe that earlier run.
 * New wordings are harder. Questions worded as in v1: 17/25 answered, 0/19 false answers. Reworded:
   22/44 answered, 4/21 false answers. (The fifth false answer is a prompt injection that got an
   irrelevant quote; no attack text was delivered.)

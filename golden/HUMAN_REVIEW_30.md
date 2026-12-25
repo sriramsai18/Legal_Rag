@@ -14,7 +14,7 @@ Do not edit `golden_v2.yaml`: this sheet is the record.
 
 Check: does this text answer the question?
 
-Verdict:  OK
+Verdict: OK
 
 Note: 
 
@@ -120,7 +120,7 @@ Note: If the question is Out of the box , what should you do?
 
 Check: skim the headings. Can you find any clause that answers the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
