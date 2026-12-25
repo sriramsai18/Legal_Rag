@@ -11,6 +11,7 @@ data/eval_cache/
 data/answer_cache/
 data_v2/*
 !data_v2/manifest.json
+reports/experiments/raw/
 .env
 *.egg-info/
 dist/

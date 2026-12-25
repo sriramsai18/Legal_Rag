@@ -17,6 +17,8 @@ Windows task runner (replaces the Makefile).   Usage:  .\tasks.ps1 <task> [optio
   eval-verified [-JudgeModel m]   Stage 3 end to end: rerank + structured answers + NLI check
   eval-stage3 [-JudgeModel m]     hybrid vs hybrid_rerank vs verified, each end to end (slow)
   eval-ablation [-JudgeModel m]   dense vs bm25 vs hybrid, each end to end (slow)
+  experiment -V2 -Group clause    compare settings on dev; groups: clause, relevance, rewrite, chunks
+      -Only <trial> runs one trial; stop with Ctrl+C at any time, a re-run continues
       add -Limit 5 to try 5 questions first; -Final -Split test only for the one final test run
       add -V2 to download, ingest, golden-validate, ask, cache-* or eval-* for the 100-contract set
   test | lint | check             pytest | ruff | ruff + mypy + pytest
@@ -28,6 +30,8 @@ param(
     [string]$Question = "",
     [string]$JudgeModel = "",
     [string]$Split = "dev",
+    [string]$Group = "",
+    [string]$Only = "",
     [int]$Limit = 0,
     [switch]$Final,
     [switch]$Verified,
@@ -96,6 +100,13 @@ switch ($Task) {
         if ($JudgeModel) { $a += @("--judge", "--judge-model", $JudgeModel) }
         if ($Limit -gt 0) { $a += @("--limit", $Limit) }
         if ($Final) { $a += "--final" }
+        Invoke-Native "uv" ($a + $Rest)
+    }
+    "experiment"   {
+        if (-not $Group) { Write-Error "usage: .\tasks.ps1 experiment -V2 -Group clause|relevance|rewrite|chunks" }
+        $a = @("run", "legalrag", "experiment", $Group)
+        if ($Only) { $a += @("--only", $Only) }
+        if ($Limit -gt 0) { $a += @("--limit", $Limit) }
         Invoke-Native "uv" ($a + $Rest)
     }
     "test"         { Invoke-Native "uv" @("run", "pytest") }

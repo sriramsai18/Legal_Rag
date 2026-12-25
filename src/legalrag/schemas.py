@@ -111,6 +111,8 @@ class CheckedStatement(BaseModel):
     text: str
     cited_ids: list[str]
     support: dict[str, float]  # short id -> entailment score
+    corrected_from: list[str] | None = None  # ids the model cited, if code had to correct them
+    completed_from: str | None = None  # the model's shorter quote, if code completed it
     relevance: float | None = None  # reranker score, informational only
     answers_question: bool | None = None  # relevance check; None = not asked
     clause_topic: str | None = None

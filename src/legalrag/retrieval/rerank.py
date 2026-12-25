@@ -58,12 +58,23 @@ def retrieve_reranked(
     reranker: Reranker,
     candidate_k: int,
     top_k: int,
+    also_search: Sequence[str] = (),
 ) -> list[RetrievedChunk]:
-    """Best ``top_k`` chunks *per contract*, interleaved by per-contract rank."""
+    """Best ``top_k`` chunks *per contract*, interleaved by per-contract rank.
+
+    ``also_search`` holds rewordings of the question: they add candidates, and a chunk is ranked by
+    its best score over all wordings.
+    """
+    queries = [question, *also_search]
     per_doc: list[list[RetrievedChunk]] = []
     for doc_id in dict.fromkeys(doc_ids):
-        pool = retriever.retrieve(question, [doc_id], RetrievalMode.HYBRID, candidate_k)
-        scores = reranker.score(question, [rerank_text(r.chunk) for r in pool])
+        found: dict[str, RetrievedChunk] = {}
+        for query in queries:
+            for hit in retriever.retrieve(query, [doc_id], RetrievalMode.HYBRID, candidate_k):
+                found.setdefault(hit.chunk.chunk_id, hit)
+        pool = list(found.values())
+        texts = [rerank_text(r.chunk) for r in pool]
+        scores = [max(s) for s in zip(*(reranker.score(q, texts) for q in queries), strict=True)]
         order = sorted(range(len(pool)), key=lambda i: (-scores[i], i))[:top_k]
         per_doc.append([pool[i].model_copy(update={"score": scores[i]}) for i in order])
     merged = [

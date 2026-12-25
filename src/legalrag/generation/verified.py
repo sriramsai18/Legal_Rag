@@ -8,25 +8,29 @@ from __future__ import annotations
 
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from legalrag.config import RerankConfig, VerifierConfig
+from legalrag.config import AnswerConfig, RerankConfig, VerifierConfig
 from legalrag.errors import LLMError
 from legalrag.generation.answer import AnswerResult
 from legalrag.generation.cite import build_context, resolve_citations
 from legalrag.generation.llm_client import StructuredClient
 from legalrag.generation.prompts import ABSTENTION_TEXT
 from legalrag.generation.structured import (
-    STRUCTURED_PROMPT_VERSION,
     answer_schema,
     build_structured_messages,
     parse_structured,
 )
 from legalrag.retrieval.hybrid import HybridRetriever
 from legalrag.retrieval.rerank import Reranker, retrieve_reranked
+from legalrag.retrieval.rewrite import rewrite_query
 from legalrag.schemas import CheckedStatement, ContextItem
-from legalrag.verify.nli import Verifier
+from legalrag.verify.nli import Verifier, is_verbatim
+from legalrag.verify.quotes import complete_quote
 from legalrag.verify.relevance import check_relevance
+
+# Part of the cache fingerprint: raise it when the checks change what gets delivered.
+CHECKS_VERSION = "checks-v2"
 
 
 @dataclass(frozen=True)
@@ -35,10 +39,37 @@ class Stage3:
     verifier: Verifier
     rerank: RerankConfig
     verify: VerifierConfig
+    answer: AnswerConfig = field(default_factory=AnswerConfig)
 
 
 def is_supported(statement: CheckedStatement, minimum: float) -> bool:
     return max(statement.support.values(), default=0.0) >= minimum
+
+
+def correct_citation(statement: CheckedStatement, context: list[ContextItem]) -> None:
+    """Small models quote the right clause but cite the wrong excerpt number.
+
+    If the statement is word for word in another supplied excerpt of the same contract, cite that
+    one. Exact text match only; a paraphrase is never re-attributed.
+    """
+    for item in context:
+        chunk = item.retrieved.chunk
+        if chunk.doc_id == statement.doc_id and is_verbatim(chunk.text, statement.text):
+            statement.corrected_from = statement.cited_ids
+            statement.cited_ids = [item.short_id]
+            statement.support = {item.short_id: 1.0}
+            return
+
+
+def complete_statement(statement: CheckedStatement, text_of: dict[str, str]) -> None:
+    """Restore the condition a word-for-word quote left out. Paraphrases are not touched."""
+    for short_id in statement.cited_ids:
+        full = complete_quote(text_of[short_id], statement.text)
+        if full:
+            statement.completed_from, statement.text = statement.text, full
+            statement.cited_ids = [short_id]
+            statement.support = {short_id: 1.0}
+            return
 
 
 def check_statements(
@@ -54,12 +85,23 @@ def check_statements(
     scores = stage3.verifier.entailment([(text_of[i], s.text) for s, i in keys])
     for (s, i), score in zip(keys, scores, strict=True):
         s.support[i] = round(score, 4)
+    for s in statements:
+        if not is_supported(s, stage3.verify.min_entailment):
+            correct_citation(s, context)
+        elif stage3.answer.complete_quotes:
+            complete_statement(s, text_of)
+    if stage3.answer.complete_quotes:
+        for s in statements:  # corrected citations are supported now, so complete those too
+            if s.corrected_from:
+                complete_statement(s, text_of)
+        unique = {(s.doc_id, " ".join(s.text.split())): s for s in reversed(statements)}
+        statements[:] = [s for s in statements if any(s is u for u in unique.values())]
     relevance = stage3.reranker.score(question, [s.text for s in statements])
     for s, rel in zip(statements, relevance, strict=True):
         s.relevance = round(rel, 4)
         s.kept = is_supported(s, stage3.verify.min_entailment)
         if s.kept and stage3.verify.check_relevance:
-            verdict = check_relevance(llm, question, s.text)
+            verdict = check_relevance(llm, question, s.text, stage3.verify.relevance_prompt)
             s.answers_question = verdict.answers_question
             s.clause_topic = verdict.clause_topic
             s.kept = verdict.answers_question
@@ -94,8 +136,9 @@ def answer_verified(
 ) -> AnswerResult:
     docs = list(dict.fromkeys(doc_ids))
     started = time.perf_counter()
+    also_search = rewrite_query(llm, question) if stage3.answer.rewrite_query else []
     retrieved = retrieve_reranked(
-        question, docs, retriever, stage3.reranker, stage3.rerank.candidate_k, top_k
+        question, docs, retriever, stage3.reranker, stage3.rerank.candidate_k, top_k, also_search
     )
     latency = {"retrieve": (time.perf_counter() - started) * 1000.0}
     context = build_context(retrieved)
@@ -111,7 +154,8 @@ def answer_verified(
             continue
         ids = [c.short_id for c in items]
         reply = llm.complete_json(
-            build_structured_messages(question, items, titles), answer_schema(ids)
+            build_structured_messages(question, items, titles, stage3.answer.prompt),
+            answer_schema(ids, stage3.answer.prompt),
         )
         raw.append(reply.text)
         model = reply.model
@@ -154,7 +198,7 @@ def answer_verified(
         resolved=resolved,
         retrieved=retrieved,
         model=model,
-        prompt_version=STRUCTURED_PROMPT_VERSION,
+        prompt_version=stage3.answer.prompt,
         latency_ms=latency,
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,

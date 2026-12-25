@@ -15,12 +15,13 @@ from legalrag.errors import ConfigError, LLMError
 from legalrag.eval.report import render_markdown
 from legalrag.eval.runner import RunOptions, run_eval
 from legalrag.generation.answer import AnswerResult
-from legalrag.generation.cite import is_abstention
+from legalrag.generation.cite import build_context, is_abstention
 from legalrag.generation.llm_client import LLMResult, OpenAICompatibleClient
 from legalrag.generation.structured import answer_schema, parse_structured
-from legalrag.generation.verified import Stage3, answer_verified
+from legalrag.generation.verified import Stage3, answer_verified, correct_citation
 from legalrag.retrieval.index import IndexMeta
 from legalrag.retrieval.rerank import CrossEncoderReranker, retrieve_reranked
+from legalrag.schemas import CheckedStatement
 from legalrag.verify.nli import is_verbatim, premise_windows
 from legalrag.verify.relevance import check_relevance
 from tests.conftest import MiniCorpus
@@ -310,3 +311,57 @@ def test_unusable_relevance_verdict_is_an_error_not_a_pass() -> None:
 
     with pytest.raises(LLMError, match="relevance verdict"):
         check_relevance(Broken(lambda u: []), "q", "s")
+
+
+LAW_QUOTE = r"This Agreement[^.]*?laws\s+of\s+the\s+State\s+of\s+\w+"
+
+
+class WrongIdLLM(JsonLLM):
+    """Always cites the last supplied excerpt, whatever it quotes."""
+
+    def complete_json(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> LLMResult:
+        result = super().complete_json(messages, schema)
+        payload = json.loads(result.text)
+        ids = re.findall(r'<excerpt id="(C\d+)"', messages[1]["content"])
+        for statement in payload.get("statements", []):
+            statement["excerpt_ids"] = ids[-1:]
+        return LLMResult(json.dumps(payload), "stub", 1, 1, 1.0)
+
+
+def _law_quote(user: str) -> str:
+    match = re.search(LAW_QUOTE, user)
+    assert match is not None
+    return match.group(0)
+
+
+def test_exact_quote_with_the_wrong_excerpt_number_is_re_cited(mini_corpus: MiniCorpus) -> None:
+    llm = WrongIdLLM(lambda u: [(_law_quote(u), ".")])
+    result = ask(mini_corpus, llm, "laws of the State governed", ["contract_texas"])
+    (statement,) = result.statements
+    assert statement.corrected_from and statement.cited_ids != statement.corrected_from
+    assert result.status == "ok" and result.resolved is not None
+    (citation,) = result.resolved.citations
+    assert citation.short_id == statement.cited_ids[0]
+    assert llm.relevance_calls == 1  # a corrected citation still has to answer the question
+
+
+def test_paraphrase_with_the_wrong_excerpt_number_stays_dropped(mini_corpus: MiniCorpus) -> None:
+    llm = WrongIdLLM(lambda u: [("Texas law is the one that applies to the whole deal.", ".")])
+    result = ask(mini_corpus, llm, "laws of the State governed", ["contract_texas"])
+    assert result.status == "abstained"
+    assert result.statements[0].corrected_from is None
+
+
+def test_quote_from_another_contract_is_never_re_cited(mini_corpus: MiniCorpus) -> None:
+    result = ask(mini_corpus, JsonLLM(lambda u: []), "laws of the State governed", BOTH)
+    context = build_context(result.retrieved)
+    ohio = next(c for c in context if re.search(LAW_QUOTE, c.retrieved.chunk.text)
+                and c.retrieved.chunk.doc_id == "contract_ohio")  # fmt: skip
+    statement = CheckedStatement(
+        doc_id="contract_texas",
+        text=_law_quote(ohio.retrieved.chunk.text),
+        cited_ids=["C1"],
+        support={"C1": 0.0},
+    )
+    correct_citation(statement, context)
+    assert statement.cited_ids == ["C1"] and statement.corrected_from is None

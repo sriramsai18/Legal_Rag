@@ -69,11 +69,20 @@ class VerifierConfig(BaseModel):
     model_name: str = "cross-encoder/nli-deberta-v3-small"
     min_entailment: float = Field(default=0.5, ge=0, le=1)
     check_relevance: bool = True  # one extra LLM call per supported statement
+    relevance_prompt: Literal["relevance-v1", "relevance-v2"] = "relevance-v1"
     window_chars: int = Field(default=600, ge=100)  # premise window; short premises suit NLI
     batch_size: int = Field(default=16, ge=1)
     max_length: int = Field(default=512, ge=64)
     device: str = "auto"
     offline: bool = False
+
+
+class AnswerConfig(BaseModel):
+    """Choices the experiment runner compares; the defaults are the measured baseline."""
+
+    prompt: Literal["answer-v2", "answer-v3-verbatim", "answer-v3-triage"] = "answer-v2"
+    complete_quotes: bool = False  # extend a quote that stops before a condition
+    rewrite_query: bool = False  # one extra LLM call: also search in contract wording
 
 
 class CacheConfig(BaseModel):
@@ -108,6 +117,7 @@ class Settings(BaseModel):
     retrieval: RetrievalConfig = RetrievalConfig()
     rerank: RerankConfig = RerankConfig()
     verifier: VerifierConfig = VerifierConfig()
+    answer: AnswerConfig = AnswerConfig()
     cache: CacheConfig = CacheConfig()
     llm: LLMConfig = LLMConfig()
     eval: EvalConfig = EvalConfig()
@@ -137,12 +147,14 @@ class Settings(BaseModel):
         return self.paths.data_dir / "manifest.json"
 
 
-def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+def merge_settings(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     merged = dict(base)
     for key, value in override.items():
         old = merged.get(key)
         merged[key] = (
-            _merge(old, value) if isinstance(old, dict) and isinstance(value, dict) else value
+            merge_settings(old, value)
+            if isinstance(old, dict) and isinstance(value, dict)
+            else value
         )
     return merged
 
@@ -159,7 +171,7 @@ def _read_yaml(path: Path) -> dict[str, Any]:
         return raw
     if (path.parent / str(parent)).resolve() == path.resolve():
         raise ConfigError(f"{path} extends itself")
-    return _merge(_read_yaml(path.parent / str(parent)), raw)
+    return merge_settings(_read_yaml(path.parent / str(parent)), raw)
 
 
 def load_settings(path: Path | None = None) -> Settings:

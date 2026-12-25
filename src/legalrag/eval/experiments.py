@@ -1,0 +1,335 @@
+"""Compare configurations on the dev split, question by question, and log every trial.
+
+* A trial is the current configuration plus a few named overrides (``config/experiments.yaml``).
+* LLM replies are cached by exact request, so a trial only pays for the calls it changes, a stopped
+  run continues where it was, and unchanged calls cannot differ by chance.
+* Results are paired per question and tested with the exact McNemar test.
+* Nothing here changes the configuration: a winner still has to pass the gate split.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass
+from math import comb
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from legalrag.config import Settings, merge_settings
+from legalrag.errors import ConfigError
+from legalrag.eval.golden import GoldenSet
+from legalrag.generation.llm_client import ChatClient, LLMResult, StructuredClient
+from legalrag.generation.prompts import PROMPT_VERSION
+from legalrag.generation.structured import ANSWER_PROMPTS
+from legalrag.generation.verified import CHECKS_VERSION
+from legalrag.retrieval.rewrite import REWRITE_PROMPT_VERSION
+from legalrag.verify.relevance import RELEVANCE_PROMPTS
+
+TUNABLE = ("ingest", "retrieval", "rerank", "verifier", "answer")
+BASELINE = "baseline"
+
+
+class Trial(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    name: str
+    why: str
+    overrides: dict[str, Any] = Field(alias="set")
+
+
+def _check_known(overrides: dict[str, Any], known: dict[str, Any], where: str) -> None:
+    """Pydantic ignores unknown keys, so a typo would silently test the baseline against itself."""
+    for key, value in overrides.items():
+        if key not in known:
+            raise ConfigError(f"unknown setting {where}{key}")
+        if isinstance(value, dict) and isinstance(known[key], dict):
+            _check_known(value, known[key], f"{where}{key}.")
+
+
+def load_trials(path: Path, group: str) -> list[Trial]:
+    if not path.is_file():
+        raise ConfigError(f"experiments file not found: {path}")
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if group not in raw:
+        raise ConfigError(f"unknown experiment group '{group}'; choose from {', '.join(raw)}")
+    try:
+        return [Trial(name=name, **body) for name, body in raw[group].items()]
+    except (TypeError, ValidationError) as exc:
+        raise ConfigError(f"invalid trial in {path} [{group}]: {exc}") from exc
+
+
+def apply_trial(settings: Settings, trial: Trial) -> Settings:
+    for section in trial.overrides:
+        if section not in TUNABLE:
+            raise ConfigError(f"trial '{trial.name}' may only change {', '.join(TUNABLE)}")
+    base = settings.model_dump()
+    _check_known(trial.overrides, base, "")
+    try:
+        changed = Settings.model_validate(merge_settings(base, trial.overrides))
+    except ValidationError as exc:
+        raise ConfigError(f"trial '{trial.name}': {exc}") from exc
+    if changed == settings:
+        raise ConfigError(f"trial '{trial.name}' does not change anything")
+    if changed.ingest != settings.ingest:  # other chunks need their own index, never the live one
+        key = _digest(changed.ingest.model_dump(mode="json"))
+        changed.paths.data_dir = settings.paths.data_dir / "experiments" / f"index-{key}"
+    return changed
+
+
+def _digest(value: object) -> str:
+    text = json.dumps(value, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def trial_key(settings: Settings, golden_hash: str, corpus_version: str, limit: int | None) -> str:
+    """Everything that can change a result; a finished trial with the same key is reused."""
+    return _digest(
+        {
+            "settings": {s: getattr(settings, s).model_dump(mode="json") for s in TUNABLE},
+            "embedding": settings.embedding.model_dump(mode="json"),
+            "llm": settings.llm.model_dump(mode="json"),
+            "prompts": [
+                ANSWER_PROMPTS[settings.answer.prompt],
+                RELEVANCE_PROMPTS[settings.verifier.relevance_prompt],
+                PROMPT_VERSION,
+                REWRITE_PROMPT_VERSION,
+                CHECKS_VERSION,
+            ],
+            "golden": golden_hash,
+            "corpus": corpus_version,
+            "limit": limit,
+        }
+    )
+
+
+def dev_only(golden: GoldenSet, limit: int | None) -> GoldenSet:
+    """Dev questions only, so no other split can be scored; ``limit`` is spread over all types."""
+    questions = golden.for_split("dev")
+    if limit and limit < len(questions):
+        questions = [questions[i * len(questions) // limit] for i in range(limit)]
+    return golden.model_copy(update={"questions": questions})
+
+
+class CachedLLM:
+    """Replays a stored reply for an identical request. Replies keep their original latency."""
+
+    def __init__(self, client: ChatClient, identity: dict[str, Any], path: Path) -> None:
+        if not isinstance(client, StructuredClient):
+            raise ConfigError("experiments need a client with JSON-schema output")
+        self._chat: ChatClient = client
+        self._client: StructuredClient = client
+        self._identity = identity
+        self._path = path
+        self._stored: dict[str, dict[str, Any]] = {}
+        self.calls = self.replayed = 0
+        self.llm_ms = 0.0
+        if path.exists():
+            for line in path.read_text(encoding="utf-8").splitlines():
+                try:
+                    row = json.loads(line)
+                    self._stored[row["key"]] = row["result"]
+                except (json.JSONDecodeError, KeyError):
+                    continue  # a line cut off when a run was stopped
+
+    def reset_counters(self) -> None:
+        self.calls = self.replayed = 0
+        self.llm_ms = 0.0
+
+    def complete(self, messages: list[dict[str, str]]) -> LLMResult:
+        return self._chat.complete(messages)  # only used to warm the model up
+
+    def complete_json(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> LLMResult:
+        # Property order matters to a schema-constrained model, so it is part of the key.
+        request = json.dumps([self._identity, messages, schema], default=str)
+        key = hashlib.sha256(request.encode("utf-8")).hexdigest()
+        self.calls += 1
+        if key in self._stored:
+            self.replayed += 1
+            result = LLMResult(**self._stored[key])
+        else:
+            result = self._client.complete_json(messages, schema)
+            self._stored[key] = vars(result).copy()
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            with self._path.open("a", encoding="utf-8", newline="\n") as handle:
+                handle.write(json.dumps({"key": key, "result": self._stored[key]}) + "\n")
+        self.llm_ms += result.latency_ms
+        return result
+
+
+# --------------------------------------------------------------------------- scoring
+
+
+def is_right(record: dict[str, Any]) -> bool:
+    """Delivered, every citation on a CUAD-labelled clause, and no condition cut off."""
+    return bool(
+        record["expected"] == "answer"
+        and record["delivered"]
+        and record["citations_total"] > 0
+        and record["citations_supported"] == record["citations_total"]
+        and record["cut_quotes"] == 0
+    )
+
+
+def is_risky(record: dict[str, Any]) -> bool:
+    """Shown to the user although it should not have been, or not proven right by the labels."""
+    return bool(record["delivered"] and not is_right(record))
+
+
+@dataclass(frozen=True)
+class Score:
+    n: int
+    answerable: int
+    refusable: int
+    shown: int
+    right: int
+    risky: int
+    false_answers: int
+    off_label: int
+    cut_quotes: int
+    hit: int
+    llm_errors: int
+
+
+def score(records: Sequence[dict[str, Any]]) -> Score:
+    answer = [r for r in records if r["expected"] == "answer"]
+    refuse = [r for r in records if r["expected"] == "abstain"]
+    return Score(
+        n=len(records),
+        answerable=len(answer),
+        refusable=len(refuse),
+        shown=sum(r["delivered"] for r in records),
+        right=sum(map(is_right, records)),
+        risky=sum(map(is_risky, records)),
+        false_answers=sum(r["delivered"] for r in refuse),
+        off_label=sum(
+            r["delivered"] and r["citations_supported"] < r["citations_total"] for r in answer
+        ),
+        cut_quotes=sum(r["cut_quotes"] for r in records),
+        hit=sum(bool(r["retrieval"] and r["retrieval"]["hit"]) for r in answer),
+        llm_errors=sum(r["status"] == "llm_error" for r in records),
+    )
+
+
+def mcnemar_p(gained: int, lost: int) -> float:
+    """Exact two-sided sign test on the questions whose outcome changed."""
+    n = gained + lost
+    if n == 0:
+        return 1.0
+    tail = sum(comb(n, k) for k in range(min(gained, lost) + 1))
+    return min(1.0, 2.0 * tail / float(2**n))
+
+
+@dataclass(frozen=True)
+class Comparison:
+    right_gained: list[str]
+    right_lost: list[str]
+    risky_added: list[str]
+    risky_removed: list[str]
+    p_right: float
+    p_risky: float
+    verdict: str
+
+
+def compare(base: Sequence[dict[str, Any]], trial: Sequence[dict[str, Any]]) -> Comparison:
+    b, t = {r["id"]: r for r in base}, {r["id"]: r for r in trial}
+    if b.keys() != t.keys():
+        raise ValueError("the two runs do not cover the same questions")
+
+    def changed(test: Any, now: bool) -> list[str]:
+        return [i for i in b if test(t[i]) == now and test(b[i]) != now]
+
+    gained, lost = changed(is_right, True), changed(is_right, False)
+    added, removed = changed(is_risky, True), changed(is_risky, False)
+    p_right, p_risky = mcnemar_p(len(gained), len(lost)), mcnemar_p(len(added), len(removed))
+    old, new = score(base), score(trial)
+    if new.false_answers > old.false_answers:
+        verdict = "REJECT: more false answers"
+    elif new.risky > old.risky:
+        verdict = "REJECT: more risky answers shown"
+    elif new.llm_errors > old.llm_errors:
+        verdict = "REJECT: more LLM errors"
+    elif new.right < old.right and new.risky < old.risky:
+        verdict = "TRADE-OFF: safer, but fewer right answers"
+    elif new.right < old.right:
+        verdict = "REJECT: fewer right answers"
+    elif new.right == old.right and new.risky == old.risky:
+        verdict = "NO GAIN"
+    elif (p_right < 0.05 and new.right > old.right) or (p_risky < 0.05 and new.risky < old.risky):
+        verdict = "WIN on dev: try it on the gate split"
+    else:
+        verdict = "PROMISING: better, but could be luck"
+    return Comparison(gained, lost, added, removed, p_right, p_risky, verdict)
+
+
+# --------------------------------------------------------------------------- output
+
+
+def append_ledger(path: Path, row: dict[str, Any]) -> None:
+    """One line per distinct trial result, losers included; re-running does not duplicate it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    identity = (row["key"], row["baseline_key"])
+    if any((r := json.loads(x))["key"] == identity[0] and r["baseline_key"] == identity[1]
+           for x in lines):  # fmt: skip
+        return
+    with path.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(row) + "\n")
+
+
+def render_group(
+    group: str, rows: Sequence[dict[str, Any]], trials: Sequence[Trial], golden_hash: str
+) -> str:
+    base: Score = rows[0]["score"]
+    out = [
+        f"# Experiment group: {group}",
+        "",
+        f"Dev split, {base.n} questions ({base.answerable} answerable, {base.refusable} to "
+        "refuse), "
+        f"golden set `{golden_hash}`.",
+        "",
+        "| trial | right | risky shown | false answers | off-label | cut quotes "
+        "| clause retrieved | LLM s/question | verdict |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for row in rows:
+        s: Score = row["score"]
+        verdict = row["comparison"].verdict if row["comparison"] else "reference"
+        out.append(
+            f"| {row['name']} | {s.right}/{s.answerable} | {s.risky}/{s.shown} shown "
+            f"| {s.false_answers}/{s.refusable} | {s.off_label} | {s.cut_quotes} "
+            f"| {s.hit}/{s.answerable} | {row['llm_s']:.1f} | {verdict} |"
+        )
+    out += [
+        "",
+        "* **right**: delivered, every citation on a CUAD-labelled clause, no condition cut off.",
+        "* **risky shown**: every other delivered answer: a false answer, an off-label citation "
+        "(CUAD labels are not complete, so some of these are fine) or a cut-off condition.",
+        "* p-values are exact and paired. They are not corrected for the number of trials, so the "
+        "more trials, the likelier a lucky win. The gate split decides.",
+        "* LLM seconds include replayed replies at their original speed.",
+        "",
+    ]
+    why = {t.name: t for t in trials}
+    for row in rows[1:]:
+        c: Comparison = row["comparison"]
+        trial = why[row["name"]]
+
+        def ids(items: list[str]) -> str:
+            return ", ".join(f"`{i}`" for i in items) or "none"
+
+        out += [
+            f"## {row['name']}: {c.verdict}",
+            "",
+            f"{trial.why} Changes: `{json.dumps(trial.overrides)}`",
+            "",
+            f"- right answers gained: {ids(c.right_gained)}; lost: {ids(c.right_lost)} "
+            f"(p = {c.p_right:.3f})",
+            f"- risky answers added: {ids(c.risky_added)}; removed: {ids(c.risky_removed)} "
+            f"(p = {c.p_risky:.3f})",
+            "",
+        ]
+    return "\n".join(out)

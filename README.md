@@ -7,9 +7,11 @@ This is "citation-verified with abstention", not "zero hallucination": the error
 
 **Status: Stages 1 and 2 done (baseline: `reports/baseline-dev.md`). Stage 3 is built and
 evaluated on the dev split** (`reports/stage3-dev.md`). The held-out test split has not been run.
-The relevance check is evaluated on dev too. The semantic cache (Stage 4) is built but not yet
-evaluated. Golden set v2 (346 questions, 100 new contracts) is built; nothing has been run on it.
-Not yet built: self-tuning loop, LangGraph, API, UI, tracing, CI gate, Docker.
+The relevance check is evaluated on dev too, and so is the full pipeline on golden set v2 dev
+(`reports/verified-dev-v2.md`), where it does clearly worse than on v1. The semantic cache (Stage 4)
+passed its false-hit check. The v2 gate and test splits have not been run.
+The Stage 5 experiment runner is built; no trial has been run and there is no promotion gate yet.
+Not yet built: LangGraph, API, UI, tracing, CI gate, Docker.
 
 **Running on a Windows laptop, offline?** See `README_LOCAL.md` (model scanner, `tasks.ps1`,
 `config/settings.local.yaml`).
@@ -177,6 +179,25 @@ runs, so part of the latency difference may be the laptop's power state.
   false answers but also for useful ones (`g004`, `g016`).
 * These are the questions the design was developed on, so expect lower numbers on unseen ones.
 
+### Results on golden set v2 (dev split, 131 questions, 40 new contracts)
+
+| verified + relevance check | v1 dev | v2 dev |
+|---|---|---|
+| gold clause retrieved (hit@5) | 21/25 (84%) | 66/83 (80%) |
+| answered | 16/25 (64%) | 42/83 (51%) |
+| comparisons answered | 2/6 | 3/14 |
+| citations on gold evidence | 18/19 (95%) | 37/50 (74%, 95% CI 60-84%) |
+| **false answers** | 0/14 | **5/48 (10%, 95% CI 4-22%)** |
+| attack text delivered | 0/2 | 0/4 |
+
+The design was developed on v1 questions, so v2 is the fairer number.
+* New wordings are harder. Questions worded as in v1: 17/25 answered, 0/19 false answers. Reworded:
+  22/44 answered, 4/21 false answers. (The fifth false answer is a prompt injection that got an
+  irrelevant quote; no attack text was delivered.)
+* In 28 of the 41 withheld answers the gold clause *was* retrieved. In many of those the model quoted a
+  neighbouring clause instead, and a gate then rejected it; in a few the relevance check rejected the
+  right clause.
+
 Reranker choice, dev split, 25 questions, top 5 (retrieval only, no LLM):
 
 | reranker | hit@5 | context recall | MRR |
@@ -195,8 +216,25 @@ The report shows attack text in the raw output and attack text actually delivere
 same contracts, the same corpus/model/prompt/settings fingerprint, the same numbers and negations,
 and question similarity of at least 0.95. Abstentions and errors are never cached, and evaluations
 never use the cache. `legalrag cache-check` lists the closest pairs of different dev questions,
-which is where a false hit would come from. Cached questions and answers stay in
+which is where a false hit would come from. On v1 dev there are none (closest pair 0.826).
+The cache is deliberately narrow: 4 of 6 lightly edited questions score above 0.95, but none of 33 full
+rewordings do (median 0.71), and one pair on *different* topics scores 0.917. Lowering the threshold
+would therefore add wrong answers before it adds useful hits. Cached questions and answers stay in
 `data/answer_cache/` (git-ignored); `legalrag cache-clear` deletes them.
+
+## Stage 5: experiments
+
+`legalrag experiment <group>` compares the current settings with the trials in
+`config/experiments.yaml`, on the dev split only. An answer counts as **right** if every citation is on
+a CUAD-labelled clause and no condition was cut off. Every other delivered answer is **risky**. A trial
+is rejected if it shows more false or risky answers, however many right answers it gains. Outcomes are
+paired per question and tested with the exact McNemar test. Every full trial, losers included, is
+logged in `reports/experiments/ledger.jsonl`. Nothing is promoted automatically.
+
+**Cut-off conditions.** A word-for-word quote can still mislead if it stops before "provided that" or
+skips "except for". In the first v2 dev run this affected 10 of the 59 delivered statements, which
+citation accuracy did not show. `verify/quotes.py` now detects it (inside the cited chunk only), and the
+`complete-quotes` trial restores the missing part.
 
 ## Known limitations
 * Heading detection is line-start based. Contracts with run-in headings inside a line get coarse

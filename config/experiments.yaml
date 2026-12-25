@@ -1,0 +1,38 @@
+# Trials for `.\tasks.ps1 experiment -V2 -Group <group>`, in the agreed order.
+# Each trial changes only the listed settings relative to the current configuration, on the dev split.
+# A trial that wins here still has to win on the gate split before it becomes the default.
+
+clause:                                  # 1. does the model pick the right clause, and all of it?
+  complete-quotes:
+    why: Quotes that stop before "provided that" or skip "except for" are misleading.
+    set: {answer: {complete_quotes: true}}
+  verbatim-prompt:
+    why: Ask for the excerpt on the question's subject, copied as whole sentences.
+    set: {answer: {prompt: answer-v3-verbatim}}
+  triage-prompt:
+    why: Make the model name each excerpt's subject before it writes anything.
+    set: {answer: {prompt: answer-v3-triage}}
+  top3:
+    why: Fewer neighbouring clauses to confuse a small model.
+    set: {retrieval: {top_k: 3}}
+  top8:
+    why: The right clause was missing from the top 5 in 17 of 83 questions.
+    set: {retrieval: {top_k: 8}}
+
+relevance:                               # 2. the false answers
+  relevance-v2:
+    why: Make the checker state the answer the clause gives before it judges.
+    set: {verifier: {relevance_prompt: relevance-v2}}
+
+rewrite:                                 # 3. questions in everyday wording
+  rewrite-query:
+    why: Also search in the wording a contract would use.
+    set: {answer: {rewrite_query: true}}
+
+chunks:                                  # 4. slowest: each trial embeds all 100 contracts again
+  chunks-1200:
+    why: Smaller chunks hold one clause each, so there are fewer neighbours.
+    set: {ingest: {chunk: {max_chars: 1200}}}
+  chunks-3000:
+    why: Larger chunks keep conditions together with their clause.
+    set: {ingest: {chunk: {max_chars: 3000}}}

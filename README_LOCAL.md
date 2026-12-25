@@ -133,6 +133,18 @@ the one-line timing for `-Limit 5`. Those are the first real numbers.
 ```
 Do not run `-Split gate` while tuning, and leave `-Split test -Final` for the end.
 
+## Stage 5: experiments runbook
+
+```powershell
+.\tasks.ps1 experiment -V2 -Group clause -Only complete-quotes -Limit 6   # smoke test
+.\tasks.ps1 experiment -V2 -Group clause      # baseline + 5 trials
+.\tasks.ps1 experiment -V2 -Group relevance
+.\tasks.ps1 experiment -V2 -Group rewrite
+.\tasks.ps1 experiment -V2 -Group chunks      # embeds all contracts again for each trial
+```
+Reports land in `reports\experiments\<group>.md`. Stop with Ctrl+C at any time: finished trials and
+LLM replies are kept, so the same command continues. Run one command at a time.
+
 ## Stage 3: runbook
 
 Plug the laptop in first: on battery the GPU was capped at 210-600 MHz and answers took 5-20 s

@@ -8,6 +8,7 @@ import sys
 import time
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 import httpx
 import yaml
@@ -27,6 +28,18 @@ from legalrag.eval.build_golden_v2 import (
     pdf_text_ratios,
     select_contracts,
 )
+from legalrag.eval.experiments import (
+    BASELINE,
+    CachedLLM,
+    append_ledger,
+    apply_trial,
+    compare,
+    dev_only,
+    load_trials,
+    render_group,
+    score,
+    trial_key,
+)
 from legalrag.eval.golden import Split, golden_hash, load_golden, save_golden, validate_golden
 from legalrag.eval.judge import Judge
 from legalrag.eval.report import write_report
@@ -34,8 +47,7 @@ from legalrag.eval.runner import ALL_ARMS, STAGE3_ARMS, RunOptions, run_eval
 from legalrag.generation.answer import AnswerResult, answer_question
 from legalrag.generation.llm_client import OpenAICompatibleClient
 from legalrag.generation.prompts import PROMPT_VERSION
-from legalrag.generation.structured import STRUCTURED_PROMPT_VERSION
-from legalrag.generation.verified import Stage3, answer_verified
+from legalrag.generation.verified import CHECKS_VERSION, Stage3, answer_verified
 from legalrag.ingest.align_cuad import chunk_hits_gold, load_cuad
 from legalrag.ingest.download_cuad import (
     build_manifest,
@@ -52,9 +64,9 @@ from legalrag.pipeline import ingest_corpus, load_aligned_spans, load_retriever
 from legalrag.retrieval.dense import Embedder, build_embedder
 from legalrag.retrieval.index import META_FILE, IndexMeta
 from legalrag.retrieval.rerank import CrossEncoderReranker
+from legalrag.retrieval.rewrite import REWRITE_PROMPT_VERSION
 from legalrag.schemas import RetrievalMode
 from legalrag.verify.nli import NLIVerifier
-from legalrag.verify.relevance import RELEVANCE_PROMPT_VERSION
 
 
 def _settings(args: argparse.Namespace) -> Settings:
@@ -79,6 +91,7 @@ def _stage3(settings: Settings) -> Stage3:
         verifier=NLIVerifier(settings.verifier),
         rerank=settings.rerank,
         verify=settings.verifier,
+        answer=settings.answer,
     )
 
 
@@ -214,8 +227,10 @@ def _answer_cache(
             "retrieval": settings.retrieval.model_dump(),
             "rerank": settings.rerank.model_dump(),
             "verifier": settings.verifier.model_dump(),
+            "answer": settings.answer.model_dump(),
             "llm": settings.llm.model_dump(),
-            "prompts": [PROMPT_VERSION, STRUCTURED_PROMPT_VERSION, RELEVANCE_PROMPT_VERSION],
+            "checks": CHECKS_VERSION,
+            "prompts": [PROMPT_VERSION, REWRITE_PROMPT_VERSION],
         }
     )
     return SemanticCache(settings.answer_cache_path, embedder, fingerprint, settings.cache)
@@ -313,6 +328,8 @@ def _print_answer(result: AnswerResult, as_json: bool) -> int:
         print(f"raw model output: {resolved.raw_output}")
     for s in result.statements:
         verdict = "kept" if s.kept else "dropped"
+        if s.corrected_from:
+            verdict += f", citation corrected from {'/'.join(s.corrected_from)}"
         print(
             f"  [{verdict}] support={s.support} answers_question={s.answers_question} "
             f"({s.clause_topic}) | {s.text}"
@@ -520,6 +537,105 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_experiment(args: argparse.Namespace) -> int:
+    """Run one group of trials on the dev split and compare each with the current settings."""
+    settings = _settings(args)
+    trials = load_trials(Path(args.experiments), args.group)
+    if args.only:
+        trials = [t for t in trials if t.name == args.only]
+        if not trials:
+            print(f"error: no trial '{args.only}' in group '{args.group}'", file=sys.stderr)
+            return 2
+    plan = [(BASELINE, settings), *((t.name, apply_trial(settings, t)) for t in trials)]
+    golden_path = settings.eval.golden_path
+    full = load_golden(golden_path)
+    entries = read_manifest(settings.manifest_path)
+    problems = validate_golden(full, {e.doc_id for e in entries})
+    if problems:
+        print("error: golden set is invalid:\n  " + "\n  ".join(problems), file=sys.stderr)
+        return 2
+    golden, digest = dev_only(full, args.limit), golden_hash(golden_path)
+    meta = IndexMeta.model_validate_json(
+        (settings.index_dir / META_FILE).read_text(encoding="utf-8")
+    )
+    titles = {e.doc_id: e.title for e in entries}
+    llm = CachedLLM(
+        OpenAICompatibleClient(settings.llm),
+        settings.llm.model_dump(mode="json"),
+        settings.paths.data_dir / "eval_cache" / "llm.jsonl",
+    )
+    embedder = _embedder(settings)
+    out_dir = settings.eval.reports_dir / "experiments"
+    results: list[dict[str, Any]] = []
+    for name, config in plan:
+        key = trial_key(config, digest, meta.corpus_version, args.limit)
+        raw_path = out_dir / "raw" / f"{key}.json"
+        if raw_path.exists():
+            print(f"{name}: already done, reusing {raw_path}")
+            saved = json.loads(raw_path.read_text(encoding="utf-8"))
+        else:
+            if not (config.index_dir / META_FILE).exists():
+                print(f"{name}: building its own index in {config.paths.data_dir} (slow on a CPU)")
+                ingest_corpus(
+                    entries, config, embedder, load_cuad(settings.raw_dir / "CUADv1.json")
+                )
+            index_meta = IndexMeta.model_validate_json(
+                (config.index_dir / META_FILE).read_text(encoding="utf-8")
+            )
+            print(f"{name}: running {len(golden.questions)} dev questions")
+            llm.reset_counters()
+            report = run_eval(
+                RunOptions(
+                    name=name, splits=("dev",), arms=("verified",), generate_arms=("verified",),
+                    top_k=config.retrieval.top_k,
+                ),
+                golden, digest, load_retriever(config, embedder), index_meta,
+                load_aligned_spans(config), titles, llm, None, settings.llm.model, None,
+                progress=lambda msg: print(msg, file=sys.stderr), stage3=_stage3(config),
+            )  # fmt: skip
+            records = report["splits"]["dev"]["arms"]["verified"]["questions"]
+            if records and all(r["status"] == "llm_error" for r in records):
+                print("error: every LLM call failed; is Ollama running?", file=sys.stderr)
+                return 2
+            print(f"{name}: {llm.calls} LLM calls, {llm.replayed} replayed from the cache")
+            saved = {"report": report, "llm_ms": llm.llm_ms}
+            if not any(r["status"] == "llm_error" for r in records):  # else retry next time
+                raw_path.parent.mkdir(parents=True, exist_ok=True)
+                partial = raw_path.with_suffix(".tmp")
+                partial.write_text(json.dumps(saved), encoding="utf-8")
+                partial.replace(raw_path)
+        records = saved["report"]["splits"]["dev"]["arms"]["verified"]["questions"]
+        comparison = compare(results[0]["records"], records) if results else None
+        row = {
+            "name": name, "key": key, "records": records, "score": score(records),
+            "comparison": comparison, "llm_s": saved["llm_ms"] / 1000 / max(1, len(records)),
+            "created": saved["report"]["meta"]["created_utc"],
+        }  # fmt: skip
+        results.append(row)
+        if comparison and not args.limit:  # a partial run is a smoke test, not a result
+            append_ledger(
+                out_dir / "ledger.jsonl",
+                {
+                    "created_utc": row["created"], "group": args.group, "trial": name,
+                    "overrides": next(t.overrides for t in trials if t.name == name),
+                    "key": key, "baseline_key": results[0]["key"], "golden": digest,
+                    "baseline": vars(results[0]["score"]), "result": vars(row["score"]),
+                    "p_right": comparison.p_right, "p_risky": comparison.p_risky,
+                    "verdict": comparison.verdict,
+                },
+            )  # fmt: skip
+        verdict = comparison.verdict if comparison else "reference"
+        s = row["score"]
+        print(f"{name}: right {s.right}, risky shown {s.risky}, {verdict}")
+        # Written after every trial, so stopping early still leaves a report.
+        suffix = f"-limit{args.limit}" if args.limit else ""
+        path = out_dir / f"{args.group}{f'-{args.only}' if args.only else ''}{suffix}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(render_group(args.group, results, trials, digest), encoding="utf-8")
+    print(f"wrote {path}")
+    return 0
+
+
 def retriever_embedding(settings: Settings) -> str:
     return (
         build_embedder(settings.embedding).name
@@ -548,6 +664,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--keep-manifest", action="store_true", help="fetch the contracts already in the manifest"
     )
     p.set_defaults(func=cmd_download)
+
+    p = sub.add_parser(
+        "experiment", parents=[common], help="compare settings on the dev split and log the results"
+    )
+    p.add_argument("group", help="group in config/experiments.yaml")
+    p.add_argument("--only", help="run a single trial of the group")
+    p.add_argument("--limit", type=int, help="spread-out subset for a quick smoke test")
+    p.add_argument("--experiments", default="config/experiments.yaml")
+    p.set_defaults(func=cmd_experiment)
 
     p = sub.add_parser("dev-render-pdfs", parents=[common], help="DEV ONLY: render synthetic PDFs")
     p.set_defaults(func=cmd_dev_render_pdfs)

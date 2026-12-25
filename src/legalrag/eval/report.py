@@ -46,8 +46,15 @@ def _caveats(report: dict[str, Any]) -> list[str]:
         f"Golden labels: {reviewed:.0%} reviewed by a human. They were built from CUAD expert "
         "labels and checked programmatically and read through by Claude, not by a lawyer."
     )
+    contracts = {
+        doc_id
+        for split in report["splits"].values()
+        for arm in split["arms"].values()
+        for question in arm["questions"]
+        for doc_id in question["doc_ids"]
+    }
     notes.append(
-        "The sample is small (20 contracts), so intervals are wide. Compare arms by the 95% "
+        f"The sample is small ({len(contracts)} contracts in this run), so intervals are wide. Compare arms by the 95% "
         "Wilson intervals, not by the point estimates alone."
     )
     if meta["arms_generated"]:

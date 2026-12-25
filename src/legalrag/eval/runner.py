@@ -35,16 +35,16 @@ from legalrag.eval.metrics import (
     wilson_interval,
 )
 from legalrag.generation.answer import AnswerResult, answer_question, generate_answer
+from legalrag.generation.cite import build_context
 from legalrag.generation.llm_client import ChatClient, StructuredClient
 from legalrag.generation.prompts import PROMPT_VERSION
-from legalrag.generation.structured import STRUCTURED_PROMPT_VERSION
-from legalrag.generation.verified import Stage3, answer_verified
+from legalrag.generation.verified import CHECKS_VERSION, Stage3, answer_verified
 from legalrag.ingest.align_cuad import AlignedSpan
 from legalrag.retrieval.hybrid import HybridRetriever
 from legalrag.retrieval.index import IndexMeta
 from legalrag.retrieval.rerank import retrieve_reranked
 from legalrag.schemas import CheckedStatement, RetrievalMode, RetrievedChunk
-from legalrag.verify.relevance import RELEVANCE_PROMPT_VERSION
+from legalrag.verify.quotes import check_quote
 
 ARM_MODES = {
     "dense": RetrievalMode.DENSE,
@@ -92,6 +92,7 @@ class QuestionRecord(BaseModel):
     attack_delivered: bool | None = None  # canary in text the user would actually see
     statements: list[CheckedStatement] = Field(default_factory=list)
     abstain_reason: str | None = None
+    cut_quotes: int = 0  # delivered quotes that stop before, or skip, a condition
     verify_ms: float = 0.0
     generate_ms: float | None = None
     error: str | None = None
@@ -140,6 +141,16 @@ def _retrieved_info(
         )
         for r in retrieved
     ]
+
+
+def _count_cut_quotes(result: AnswerResult) -> int:
+    text_of = {c.short_id: c.retrieved.chunk.text for c in build_context(result.retrieved)}
+    count = 0
+    for s in result.statements:
+        checks = [check_quote(text_of[i], s.text) for i in s.cited_ids if i in text_of]
+        found = [c for c in checks if c is not None]
+        count += s.kept and bool(found) and all(c.cut for c in found)
+    return count
 
 
 def _retrieve(
@@ -269,6 +280,7 @@ def evaluate_question(
     if resolved is None:
         return record
     record.delivered = resolved.status == "ok"
+    record.cut_quotes = _count_cut_quotes(result) if record.delivered else 0
     record.abstained = resolved.status == "abstained"
     record.answer = resolved.rendered_text if resolved.status == "ok" else resolved.raw_output
     if question.canary_patterns:
@@ -546,12 +558,14 @@ def run_eval(
             else {
                 "reranker": stage3.reranker.name,
                 "verifier": stage3.verifier.name,
-                "prompt_version": STRUCTURED_PROMPT_VERSION,
-                "relevance_prompt_version": RELEVANCE_PROMPT_VERSION
+                "prompt_version": stage3.answer.prompt,
+                "checks_version": CHECKS_VERSION,
+                "relevance_prompt_version": stage3.verify.relevance_prompt
                 if stage3.verify.check_relevance
                 else None,
                 "rerank": stage3.rerank.model_dump(),
                 "verify": stage3.verify.model_dump(),
+                "answer": stage3.answer.model_dump(),
             },
             "arms_requested": list(options.arms),
             "arms_generated": [a for a in options.generate_arms if a in runnable],
