@@ -172,6 +172,7 @@ def _retrieve(
             stage3.reranker,
             stage3.rerank.candidate_k,
             top_k,
+            blend=stage3.rerank.blend,
         )
     return hits, (time.perf_counter() - started) * 1000.0
 

@@ -15,6 +15,7 @@ import numpy as np
 from legalrag.config import RerankConfig
 from legalrag.cross_encoder import load_cross_encoder
 from legalrag.retrieval.hybrid import HybridRetriever
+from legalrag.retrieval.rrf import reciprocal_rank_fusion
 from legalrag.schemas import Chunk, RetrievalMode, RetrievedChunk
 
 
@@ -59,11 +60,13 @@ def retrieve_reranked(
     candidate_k: int,
     top_k: int,
     also_search: Sequence[str] = (),
+    blend: bool = False,
 ) -> list[RetrievedChunk]:
     """Best ``top_k`` chunks *per contract*, interleaved by per-contract rank.
 
     ``also_search`` holds rewordings of the question: they add candidates, and a chunk is ranked by
-    its best score over all wordings.
+    its best score over all wordings. ``blend`` fuses the reranker's order with the search order, so
+    the reranker cannot bury a clause that both searches ranked high.
     """
     queries = [question, *also_search]
     per_doc: list[list[RetrievedChunk]] = []
@@ -75,7 +78,12 @@ def retrieve_reranked(
         pool = list(found.values())
         texts = [rerank_text(r.chunk) for r in pool]
         scores = [max(s) for s in zip(*(reranker.score(q, texts) for q in queries), strict=True)]
-        order = sorted(range(len(pool)), key=lambda i: (-scores[i], i))[:top_k]
+        order = sorted(range(len(pool)), key=lambda i: (-scores[i], i))
+        if blend:
+            by_search = [str(i) for i in range(len(pool))]
+            fused = reciprocal_rank_fusion([by_search, [str(i) for i in order]])
+            order = [int(i) for i, _ in fused]
+        order = order[:top_k]
         per_doc.append([pool[i].model_copy(update={"score": scores[i]}) for i in order])
     merged = [
         hits[i]

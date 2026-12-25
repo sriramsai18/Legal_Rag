@@ -40,6 +40,7 @@ from legalrag.generation.llm_client import LLMResult
 from legalrag.generation.structured import ANSWER_PROMPTS, answer_schema, parse_structured
 from legalrag.generation.verified import Stage3, answer_verified
 from legalrag.ingest.download_cuad import write_manifest
+from legalrag.retrieval.rerank import retrieve_reranked
 from legalrag.retrieval.rewrite import rewrite_query
 from legalrag.verify.quotes import check_quote, complete_quote
 from legalrag.verify.relevance import check_relevance
@@ -49,7 +50,7 @@ from tests.test_stage3 import TITLES, JsonLLM, KeywordVerifier, WordReranker, la
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPERIMENTS = ROOT / "config" / "experiments.yaml"
-GROUPS = ("clause", "relevance", "second", "rewrite", "chunks")
+GROUPS = ("clause", "relevance", "second", "rewrite", "rank", "chunks")
 
 CLAUSE = (
     "9.1 Assignment. Subject to Section 4, either party may assign this Agreement to Acme Inc. or "
@@ -256,6 +257,32 @@ def test_both_judges_must_agree(mini_corpus: MiniCorpus) -> None:
         run(dataclasses.replace(base, verify=names, second=(judge(True),)))
     with pytest.raises(ConfigError, match="client is missing"):  # never silently skipped
         run(base)
+
+
+def test_blend_keeps_a_clause_the_reranker_buries(mini_corpus: MiniCorpus) -> None:
+    question, docs = "Which law governs this agreement?", ["contract_texas"]
+    searched = [h.chunk.chunk_id for h in mini_corpus.retriever.retrieve(question, docs, top_k=20)]
+    n = len(searched)
+    assert n >= 3
+
+    class Burying:
+        """Puts the best search hit last and keeps the rest in order."""
+
+        name = "burying"
+
+        def score(self, query: str, texts: Any) -> list[float]:
+            return [0.0, *(1.0 - i / 100 for i in range(1, len(texts)))]
+
+    def ids(blend: bool) -> list[str]:
+        hits = retrieve_reranked(
+            question, docs, mini_corpus.retriever, Burying(), 20, n, blend=blend
+        )
+        assert [h.rank for h in hits] == list(range(1, n + 1))
+        return [h.chunk.chunk_id for h in hits]
+
+    assert ids(False) == [*searched[1:], searched[0]]
+    assert sorted(ids(True)) == sorted(searched)
+    assert ids(True).index(searched[0]) < n - 1
 
 
 def test_a_cut_condition_is_risky_not_right() -> None:

@@ -45,6 +45,14 @@ rewrite:                                 # 3. questions in everyday wording
     why: Also search in the wording a contract would use.
     set: {answer: {rewrite_query: true}}
 
+rank:                                    # 3b. on dev the reranker pushed 12 found clauses out of the top 5
+  blend:
+    why: Rank by search and reranker together, so neither can bury the right clause alone.
+    set: {rerank: {blend: true}}
+  blend-top8:
+    why: The blended top 8 holds the right clause more often, but adds distracting ones.
+    set: {rerank: {blend: true}, retrieval: {top_k: 8}}
+
 chunks:                                  # 4. slowest: each trial embeds all 100 contracts again
   chunks-1200:
     why: Smaller chunks hold one clause each, so there are fewer neighbours.

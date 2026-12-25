@@ -58,6 +58,9 @@ class RetrievalConfig(BaseModel):
 
 class RerankConfig(BaseModel):
     model_name: str = "cross-encoder/ms-marco-MiniLM-L6-v2"
+    blend: bool = (
+        False  # order by hybrid rank and reranker rank together, not by the reranker alone
+    )
     candidate_k: int = Field(default=20, ge=1)  # hybrid candidates per contract
     batch_size: int = Field(default=8, ge=1)
     max_length: int = Field(default=512, ge=64)

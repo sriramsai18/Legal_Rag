@@ -143,6 +143,7 @@ ollama pull llama3.2:3b                       # about 2 GB, once
 ollama pull gemma3:4b                         # about 3.3 GB, once
 .\tasks.ps1 experiment -V2 -Group second      # an independent model must agree
 .\tasks.ps1 experiment -V2 -Group rewrite
+.\tasks.ps1 experiment -V2 -Group rank        # stop the reranker burying clauses that search found
 .\tasks.ps1 experiment -V2 -Group chunks      # embeds all contracts again for each trial
 ```
 A trial that says `WIN on dev` gets **one** run on the gate split, and only a pass can be promoted:

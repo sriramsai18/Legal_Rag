@@ -150,7 +150,14 @@ def answer_verified(
     started = time.perf_counter()
     also_search = rewrite_query(llm, question) if stage3.answer.rewrite_query else []
     retrieved = retrieve_reranked(
-        question, docs, retriever, stage3.reranker, stage3.rerank.candidate_k, top_k, also_search
+        question,
+        docs,
+        retriever,
+        stage3.reranker,
+        stage3.rerank.candidate_k,
+        top_k,
+        also_search,
+        stage3.rerank.blend,
     )
     latency = {"retrieve": (time.perf_counter() - started) * 1000.0}
     context = build_context(retrieved)

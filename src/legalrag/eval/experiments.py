@@ -100,6 +100,8 @@ def trial_key(
     sections = {s: getattr(settings, s).model_dump(mode="json") for s in TUNABLE}
     if not settings.verifier.second_model:  # off: keep the keys of runs made before it existed
         del sections["verifier"]["second_model"]
+    if not settings.rerank.blend:
+        del sections["rerank"]["blend"]
     return _digest(
         {
             "settings": sections,
