@@ -1,0 +1,73 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "legalrag"
+version = "0.1.0"
+description = "Citation-verified legal RAG over CUAD contracts (hybrid retrieval, reranking, entailment-checked cited answers)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pymupdf==2.2",
+    "numpy==2.5.5",
+    "faiss-cpu==1.16.1",
+    "httpx==0.29.0",
+    "pydantic==2.14.4",
+    "pyyaml==6.0.5",
+]
+
+[project.optional-dependencies]
+dense = ["sentence-transformers==6.3.0"]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.7",
+    "mypy==2.4.1",
+    "types-PyYAML==6.0.12.20261215",
+]
+
+[project.scripts]
+legalrag = "legalrag.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/legalrag"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# Intentional non-ASCII characters: these modules fold curly quotes/dashes/ligatures.
+"src/legalrag/ingest/align_cuad.py" = ["RUF001"]
+"src/legalrag/ingest/synthetic_pdfs.py" = ["RUF001"]
+"src/legalrag/ingest/chunker.py" = ["RUF001"]
+# Prompt text and test fixtures are long prose lines.
+"src/legalrag/generation/prompts.py" = ["E501"]
+"src/legalrag/generation/structured.py" = ["E501"]
+"src/legalrag/eval/build_golden.py" = ["E501"]
+"src/legalrag/eval/report.py" = ["E501"]
+"src/legalrag/cli.py" = ["E501"]
+"tests/*" = ["E501"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+mypy_path = "src"
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+# PyMuPDF ships partial type information.
+module = ["legalrag.ingest.pdf_extract", "legalrag.ingest.synthetic_pdfs", "tests.test_offsets"]
+disallow_untyped_calls = false
+
+[[tool.mypy.overrides]]
+module = ["faiss", "faiss.*", "sentence_transformers", "sentence_transformers.*", "pymupdf", "pymupdf.*", "torch", "torch.*"]
+ignore_missing_imports = true

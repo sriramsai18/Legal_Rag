@@ -1,0 +1,147 @@
+"""Typed settings loaded from YAML, with a few environment overrides for secrets/endpoints."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, Field
+
+from legalrag.errors import ConfigError
+
+
+class PathsConfig(BaseModel):
+    data_dir: Path = Path("data")
+
+
+class CuadConfig(BaseModel):
+    github_zip_url: str
+    zenodo_zip_url: str
+    sample_size: int = Field(default=20, ge=1)
+    sample_seed: int = 13
+
+
+class ChunkConfig(BaseModel):
+    max_chars: int = Field(default=2000, ge=200)
+    min_chars: int = Field(default=150, ge=0)
+
+
+class AlignConfig(BaseModel):
+    anchor_chars: int = Field(default=40, ge=8)
+    max_length_ratio: float = Field(default=1.3, ge=1.0)
+    max_occurrences: int = Field(default=200, ge=1)
+
+
+class IngestConfig(BaseModel):
+    extractor_version: str = "pymupdf-words-v1"
+    chunk: ChunkConfig = ChunkConfig()
+    align: AlignConfig = AlignConfig()
+
+
+class EmbeddingConfig(BaseModel):
+    backend: Literal["sentence_transformers", "hashing"] = "sentence_transformers"
+    model_name: str = "BAAI/bge-small-en-v1.5"
+    query_prefix: str = ""
+    batch_size: int = Field(default=32, ge=1)
+    hashing_dim: int = Field(default=1024, ge=64)
+    device: str = "auto"  # "auto" (CUDA if available), "cpu" or "cuda"
+    offline: bool = False  # never touch the network; model must already be on disk
+
+
+class RetrievalConfig(BaseModel):
+    candidate_k: int = Field(default=20, ge=1)
+    top_k: int = Field(default=5, ge=1)
+    rrf_k: int = Field(default=60, ge=1)
+
+
+class RerankConfig(BaseModel):
+    model_name: str = "cross-encoder/ms-marco-MiniLM-L6-v2"
+    candidate_k: int = Field(default=20, ge=1)  # hybrid candidates per contract
+    batch_size: int = Field(default=8, ge=1)
+    max_length: int = Field(default=512, ge=64)
+    device: str = "auto"
+    offline: bool = False
+
+
+class VerifierConfig(BaseModel):
+    model_name: str = "cross-encoder/nli-deberta-v3-small"
+    min_entailment: float = Field(default=0.5, ge=0, le=1)
+    window_chars: int = Field(default=600, ge=100)  # premise window; short premises suit NLI
+    batch_size: int = Field(default=16, ge=1)
+    max_length: int = Field(default=512, ge=64)
+    device: str = "auto"
+    offline: bool = False
+
+
+class LLMConfig(BaseModel):
+    base_url: str = "http://localhost:11434/v1"
+    model: str = ""
+    api_key_env: str = "LLM_API_KEY"
+    temperature: float = 0.0
+    max_tokens: int = Field(default=600, ge=1)
+    timeout_s: float = Field(default=60.0, gt=0)
+    max_retries: int = Field(default=3, ge=0)
+
+
+class EvalConfig(BaseModel):
+    golden_path: Path = Path("golden/golden_v1.yaml")
+    reports_dir: Path = Path("reports")
+    n_relevancy_questions: int = Field(default=3, ge=1)
+    # The judge needs a generous token budget (reasoning models) and is never the default
+    # generator: leave ``model`` empty to skip judged metrics rather than self-judge by accident.
+    judge: LLMConfig = LLMConfig(max_tokens=1500, timeout_s=300.0, max_retries=2)
+
+
+class Settings(BaseModel):
+    paths: PathsConfig = PathsConfig()
+    cuad: CuadConfig
+    ingest: IngestConfig = IngestConfig()
+    embedding: EmbeddingConfig = EmbeddingConfig()
+    retrieval: RetrievalConfig = RetrievalConfig()
+    rerank: RerankConfig = RerankConfig()
+    verifier: VerifierConfig = VerifierConfig()
+    llm: LLMConfig = LLMConfig()
+    eval: EvalConfig = EvalConfig()
+
+    @property
+    def raw_dir(self) -> Path:
+        return self.paths.data_dir / "raw"
+
+    @property
+    def canonical_dir(self) -> Path:
+        return self.paths.data_dir / "canonical"
+
+    @property
+    def index_dir(self) -> Path:
+        return self.paths.data_dir / "index"
+
+    @property
+    def judge_cache_path(self) -> Path:
+        return self.paths.data_dir / "eval_cache" / "judge.jsonl"
+
+    @property
+    def manifest_path(self) -> Path:
+        return self.paths.data_dir / "manifest.json"
+
+
+def load_settings(path: Path | None = None) -> Settings:
+    """Load settings from ``path``, ``$LEGALRAG_CONFIG`` or ``config/settings.yaml``.
+
+    ``LLM_BASE_URL`` and ``LLM_MODEL`` override the YAML (empty values are ignored).
+    """
+    config_path = path or Path(os.environ.get("LEGALRAG_CONFIG", "config/settings.yaml"))
+    if not config_path.is_file():
+        raise ConfigError(f"settings file not found: {config_path}")
+    raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ConfigError(f"settings file is not a mapping: {config_path}")
+    settings = Settings.model_validate(raw)
+    base_url = os.environ.get("LLM_BASE_URL", "").strip()
+    model = os.environ.get("LLM_MODEL", "").strip()
+    if base_url:
+        settings.llm.base_url = base_url
+    if model:
+        settings.llm.model = model
+    return settings

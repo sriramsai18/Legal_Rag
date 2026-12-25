@@ -1,0 +1,22 @@
+# Gold = CUAD expert span labels for `gold_category`, aligned onto PyMuPDF canonical text.
+# Questions are hand-written; five samples are a smoke check, not a benchmark.
+- id: q1
+  doc_id: bnlfinancialcorp_03_30_2007_ex_10_8_outsourcing_agreement
+  question: Which state's law governs this agreement?
+  gold_category: Governing Law
+- id: q2
+  doc_id: drivendeliveries_inc_05_22_2020_ex_10_4_consulting_agreement
+  question: Can either party terminate this agreement without cause, and on how much notice?
+  gold_category: Termination For Convenience
+- id: q3
+  doc_id: dynamexinc_06_06_1996_ex_10_4_transportation_services_agreement
+  question: Does either party have the right to have the other's records audited?
+  gold_category: Audit Rights
+- id: q4
+  doc_id: berkshirehillsbancorpinc_20120809_10_q_ex_10_16_7708169_ex_10_16_endorsement_agr
+  question: Can Berkshire assign this agreement without the other party's consent?
+  gold_category: Anti-Assignment
+- id: q5
+  doc_id: mediwoundltd_01_15_2014_ex_10_6_supply_agreement
+  question: Is the license granted under the patents and intellectual property exclusive?
+  gold_category: Exclusivity

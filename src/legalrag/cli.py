@@ -1,0 +1,520 @@
+"""Command line interface: download, ingest, search, ask, check-retrieval, dev-render-pdfs."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+import httpx
+import yaml
+
+from legalrag.config import Settings, load_settings
+from legalrag.doctor import run_doctor
+from legalrag.errors import LegalRagError
+from legalrag.eval.build_golden import build_golden, render_review
+from legalrag.eval.golden import Split, golden_hash, load_golden, save_golden, validate_golden
+from legalrag.eval.judge import Judge
+from legalrag.eval.report import write_report
+from legalrag.eval.runner import ALL_ARMS, STAGE3_ARMS, RunOptions, run_eval
+from legalrag.generation.answer import answer_question
+from legalrag.generation.llm_client import OpenAICompatibleClient
+from legalrag.generation.verified import Stage3, answer_verified
+from legalrag.ingest.align_cuad import chunk_hits_gold, load_cuad
+from legalrag.ingest.download_cuad import (
+    build_manifest,
+    download_file,
+    extract_pdfs,
+    fetch_annotations,
+    read_manifest,
+    select_sample,
+    write_manifest,
+)
+from legalrag.ingest.synthetic_pdfs import render_manifest_pdfs
+from legalrag.local_models import models_to_json, render_table, scan_all
+from legalrag.pipeline import ingest_corpus, load_aligned_spans, load_retriever
+from legalrag.retrieval.dense import Embedder, build_embedder
+from legalrag.retrieval.index import META_FILE, IndexMeta
+from legalrag.retrieval.rerank import CrossEncoderReranker
+from legalrag.schemas import RetrievalMode
+from legalrag.verify.nli import NLIVerifier
+
+
+def _settings(args: argparse.Namespace) -> Settings:
+    settings = load_settings(Path(args.config) if args.config else None)
+    if args.backend:
+        settings.embedding.backend = args.backend
+    return settings
+
+
+def _embedder(settings: Settings) -> Embedder:
+    if settings.embedding.backend == "hashing":
+        print(
+            "WARNING: hashing embedder is a non-semantic test backend; do not report its numbers.",
+            file=sys.stderr,
+        )
+    return build_embedder(settings.embedding)
+
+
+def _stage3(settings: Settings) -> Stage3:
+    return Stage3(
+        reranker=CrossEncoderReranker(settings.rerank),
+        verifier=NLIVerifier(settings.verifier),
+        rerank=settings.rerank,
+        verify=settings.verifier,
+    )
+
+
+def cmd_fetch_models(args: argparse.Namespace) -> int:
+    """Download the Stage 3 encoders once, so every later run can stay offline."""
+    try:
+        from huggingface_hub import snapshot_download
+    except ImportError:
+        print("error: run `uv sync --extra dense` first", file=sys.stderr)
+        return 2
+    settings = _settings(args)
+    for name in (settings.rerank.model_name, settings.verifier.model_name):
+        if Path(name).expanduser().is_dir():
+            print(f"{name}: local directory, nothing to fetch")
+            continue
+        print(f"fetching {name} ...")
+        # weights + tokenizer only; the repos also hold several GB of ONNX/PyTorch duplicates
+        path = snapshot_download(
+            name, allow_patterns=["*.json", "model.safetensors", "*.model", "vocab.txt"]
+        )
+        print(f"  {path}")
+    return 0
+
+
+def cmd_download(args: argparse.Namespace) -> int:
+    settings = _settings(args)
+    local_zip = Path(args.zip) if args.zip else None
+    try:
+        annotations = fetch_annotations(
+            settings.cuad,
+            settings.raw_dir,
+            local_zip,
+            Path(args.annotations) if args.annotations else None,
+        )
+    except (httpx.HTTPError, OSError, StopIteration) as exc:
+        print(
+            f"error: could not obtain CUAD annotations ({type(exc).__name__}: {exc}).\n"
+            "Offline? Pass the Zenodo archive (it contains the annotations):\n"
+            "  legalrag download --zip C:\\path\\to\\CUAD_v1.zip\n"
+            "or a local annotations file:  legalrag download --annotations CUADv1.json",
+            file=sys.stderr,
+        )
+        return 2
+    contracts = load_cuad(annotations)
+    titles = select_sample(list(contracts), settings.cuad.sample_size, settings.cuad.sample_seed)
+    entries = build_manifest(titles)
+    print(f"annotations: {annotations} ({len(contracts)} contracts); sampled {len(entries)}")
+    try:
+        zip_path = (
+            Path(args.zip)
+            if args.zip
+            else download_file(settings.cuad.zenodo_zip_url, settings.raw_dir / "CUAD_v1.zip")
+        )
+        entries, missing = extract_pdfs(zip_path, entries, settings.raw_dir / "pdfs")
+        print(f"PDFs extracted: {len(entries) - len(missing)}/{len(entries)}")
+        for title in missing:
+            print(f"  missing PDF for: {title}")
+    except (httpx.HTTPError, OSError) as exc:
+        print(
+            f"Could not obtain CUAD_v1.zip ({type(exc).__name__}: {exc}).\n"
+            f"Download it from Zenodo (DOI 10.5281/zenodo.4595826), then re-run:\n"
+            f"  legalrag download --zip /path/to/CUAD_v1.zip",
+            file=sys.stderr,
+        )
+    write_manifest(entries, settings.manifest_path)
+    print(f"manifest written: {settings.manifest_path}")
+    return 0
+
+
+def cmd_dev_render_pdfs(args: argparse.Namespace) -> int:
+    settings = _settings(args)
+    contracts = load_cuad(settings.raw_dir / "CUADv1.json")
+    entries = read_manifest(settings.manifest_path)
+    updated = render_manifest_pdfs(entries, contracts, settings.raw_dir / "synthetic_pdfs")
+    write_manifest(updated, settings.manifest_path)
+    print(f"rendered {len(updated)} SYNTHETIC PDFs (dev only; not the original CUAD PDFs)")
+    return 0
+
+
+def cmd_ingest(args: argparse.Namespace) -> int:
+    settings = _settings(args)
+    entries = read_manifest(settings.manifest_path)
+    annotations = settings.raw_dir / "CUADv1.json"
+    cuad = load_cuad(annotations) if annotations.exists() else None
+    if cuad is None:
+        print("note: CUADv1.json not found; skipping span alignment", file=sys.stderr)
+    sources = {e.pdf_source for e in entries}
+    if "synthetic" in sources:
+        print("WARNING: using SYNTHETIC PDFs; results validate mechanics only.", file=sys.stderr)
+    summary = ingest_corpus(entries, settings, _embedder(settings), cuad)
+    out = settings.index_dir / "ingest_summary.json"
+    out.write_text(summary.model_dump_json(indent=2), encoding="utf-8")
+    print(summary.model_dump_json(indent=2, exclude={"alignment": {"failures"}}))
+    return 0
+
+
+def cmd_search(args: argparse.Namespace) -> int:
+    settings = _settings(args)
+    retriever = load_retriever(settings, _embedder(settings))
+    hits = retriever.retrieve(args.query, args.doc_id or [], RetrievalMode(args.mode), args.top_k)
+    for hit in hits:
+        c = hit.chunk
+        snippet = " ".join(c.text.split())[:160]
+        print(
+            f"#{hit.rank} score={hit.score:.4f} dense_rank={hit.dense_rank} "
+            f"bm25_rank={hit.bm25_rank} "
+            f"| {c.doc_id} | {c.section_label} | pages {c.page_start}-{c.page_end} "
+            f"| chars {c.char_start}-{c.char_end}\n    {snippet}"
+        )
+    return 0
+
+
+def cmd_ask(args: argparse.Namespace) -> int:
+    settings = _settings(args)
+    retriever = load_retriever(settings, _embedder(settings))
+    titles = {e.doc_id: e.title for e in read_manifest(settings.manifest_path)}
+    llm = OpenAICompatibleClient(settings.llm)
+    if args.pipeline == "verified":
+        if args.mode != "hybrid":
+            print("error: --mode only applies to --pipeline baseline", file=sys.stderr)
+            return 2
+        result = answer_verified(
+            args.question,
+            args.doc_id or [],
+            retriever,
+            llm,
+            titles,
+            _stage3(settings),
+            args.top_k or settings.retrieval.top_k,
+        )
+    else:
+        result = answer_question(
+            args.question,
+            args.doc_id or [],
+            retriever,
+            llm,
+            titles,
+            RetrievalMode(args.mode),
+            args.top_k,
+        )
+    if args.json:
+        print(result.model_dump_json(indent=2))
+        return 0
+    print(f"status: {result.status} | model: {result.model} | prompt: {result.prompt_version}")
+    resolved = result.resolved
+    if resolved is None:
+        print("No passages retrieved for this scope.")
+    elif resolved.status == "ok":
+        print(resolved.rendered_text)
+        for cit in resolved.citations:
+            print(
+                f"  {cit.short_id} -> {cit.label} pages {cit.page_start}-{cit.page_end}\n"
+                f"     {cit.snippet}"
+            )
+    elif resolved.status == "abstained":
+        print("Insufficient evidence in indexed corpus")
+        if result.abstain_reason:
+            print(f"  reason: {result.abstain_reason}")
+    else:
+        print(f"REJECTED ({resolved.status}); unknown ids: {resolved.unknown_ids}")
+        print(f"raw model output: {resolved.raw_output}")
+    for s in result.statements:
+        verdict = "kept" if s.kept else "dropped"
+        print(f"  [{verdict}] support={s.support} relevance={s.relevance} | {s.text}")
+    return 0
+
+
+def cmd_check_retrieval(args: argparse.Namespace) -> int:
+    """First-hit rank of CUAD gold spans for the sample questions (smoke check, not a benchmark)."""
+    settings = _settings(args)
+    retriever = load_retriever(settings, _embedder(settings))
+    spans = load_aligned_spans(settings)
+    questions = yaml.safe_load(Path(args.questions).read_text(encoding="utf-8"))
+    rows: list[dict[str, object]] = []
+    for q in questions:
+        gold = [
+            s
+            for s in spans.get(q["doc_id"], [])
+            if s.category == q["gold_category"] and s.status != "failed"
+        ]
+        row: dict[str, object] = {
+            "id": q["id"],
+            "doc_id": q["doc_id"],
+            "category": q["gold_category"],
+            "aligned_gold_spans": len(gold),
+        }
+        for mode in RetrievalMode:
+            hits = retriever.retrieve(q["question"], [q["doc_id"]], mode, args.top_k)
+            first = next((h.rank for h in hits if chunk_hits_gold(h.chunk, gold)), None)
+            row[mode.value] = first
+        rows.append(row)
+    for row in rows:
+        print(
+            f"{row['id']:<4} {row['category']!s:<26} gold_spans={row['aligned_gold_spans']} "
+            f"first-hit rank -> dense:{row['dense']} bm25:{row['bm25']} hybrid:{row['hybrid']}"
+        )
+    out = settings.index_dir / "retrieval_check.json"
+    out.write_text(
+        json.dumps(
+            {"top_k": args.top_k, "embedding": retriever_embedding(settings), "rows": rows},
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    print(f"written: {out}  (None = no gold-overlapping chunk in top-{args.top_k})")
+    return 0
+
+
+def cmd_list_models(args: argparse.Namespace) -> int:
+    models = scan_all([Path(p) for p in args.path or []], include_default=not args.no_default)
+    print(models_to_json(models) if args.json else render_table(models, args.paths))
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    checks = run_doctor(_settings(args))
+    for c in checks:
+        print(f"[{c.status:<4}] {c.name}: {c.detail}")
+    return 1 if any(c.status == "FAIL" for c in checks) else 0
+
+
+def cmd_golden_build(args: argparse.Namespace) -> int:
+    settings = _settings(args)
+    out = Path(args.out or settings.eval.golden_path)
+    if out.exists() and not args.force:
+        print(
+            f"error: {out} already exists. The golden set must stay frozen so results stay "
+            "comparable; pass --force only if you intend to start a new baseline.",
+            file=sys.stderr,
+        )
+        return 2
+    entries = read_manifest(settings.manifest_path)
+    contracts = load_cuad(settings.raw_dir / "CUADv1.json")
+    golden = build_golden(entries, contracts, args.seed)
+    problems = validate_golden(golden, {e.doc_id for e in entries})
+    if problems:
+        print("error: generated set is invalid:\n  " + "\n  ".join(problems), file=sys.stderr)
+        return 2
+    save_golden(golden, out)
+    review = out.with_name("REVIEW.md")
+    review.write_text(render_review(golden, {e.doc_id: e.title for e in entries}), encoding="utf-8")
+    print(f"wrote {out} ({len(golden.questions)} questions) and {review}")
+    return 0
+
+
+def cmd_golden_validate(args: argparse.Namespace) -> int:
+    settings = _settings(args)
+    path = Path(args.path or settings.eval.golden_path)
+    entries = read_manifest(settings.manifest_path)
+    golden = load_golden(path)
+    problems = validate_golden(golden, {e.doc_id for e in entries})
+    for problem in problems:
+        print(f"PROBLEM: {problem}")
+    counts = Counter((q.type, q.split) for q in golden.questions)
+    print(
+        f"{path} hash={golden_hash(path)} questions={len(golden.questions)} {dict(sorted(counts.items()))}"
+    )
+    return 1 if problems else 0
+
+
+def cmd_eval(args: argparse.Namespace) -> int:
+    settings = _settings(args)
+    splits: tuple[Split, ...] = ("dev", "test") if args.split == "both" else (args.split,)
+    if "test" in splits and not args.final:
+        print(
+            "error: the held-out test split is for the final report only. Re-run with --final "
+            "once you have stopped tuning.",
+            file=sys.stderr,
+        )
+        return 2
+    golden_path = Path(args.golden or settings.eval.golden_path)
+    entries = read_manifest(settings.manifest_path)
+    golden = load_golden(golden_path)
+    problems = validate_golden(golden, {e.doc_id for e in entries})
+    if problems:
+        print("error: golden set is invalid:\n  " + "\n  ".join(problems), file=sys.stderr)
+        return 2
+    spans = load_aligned_spans(settings)
+    if not spans:
+        print(
+            "error: no aligned CUAD spans found; run `legalrag ingest` with the annotations present.",
+            file=sys.stderr,
+        )
+        return 2
+    arms = tuple(a for a in args.arms.split(",") if a)
+    generate = () if args.generate == "none" else tuple(a for a in args.generate.split(",") if a)
+    embedder = _embedder(settings)
+    retriever = load_retriever(settings, embedder)
+    index_meta = IndexMeta.model_validate_json(
+        (settings.index_dir / META_FILE).read_text(encoding="utf-8")
+    )
+    llm = OpenAICompatibleClient(settings.llm) if generate else None
+    judge: Judge | None = None
+    judge_model: str | None = None
+    if args.judge:
+        judge_cfg = settings.eval.judge.model_copy(
+            update={"model": args.judge_model or settings.eval.judge.model,
+                    "base_url": args.judge_base_url or settings.eval.judge.base_url}
+        )  # fmt: skip
+        if not judge_cfg.model:
+            print(
+                "error: --judge needs a model: set eval.judge.model or pass --judge-model.",
+                file=sys.stderr,
+            )
+            return 2
+        judge_model = judge_cfg.model
+        judge = Judge(OpenAICompatibleClient(judge_cfg), embedder, judge_model,
+                      settings.judge_cache_path, settings.eval.n_relevancy_questions)  # fmt: skip
+    unknown = [a for a in (*arms, *generate) if a not in ALL_ARMS]
+    if unknown:
+        print(f"error: unknown arm(s) {unknown}; choose from {list(ALL_ARMS)}", file=sys.stderr)
+        return 2
+    stage3 = _stage3(settings) if any(a in STAGE3_ARMS for a in arms) else None
+    options = RunOptions(
+        name=args.name, splits=splits, arms=arms, generate_arms=generate,
+        top_k=args.top_k or settings.retrieval.top_k, limit=args.limit,
+    )  # fmt: skip
+    report = run_eval(
+        options, golden, golden_hash(golden_path), retriever, index_meta, spans,
+        {e.doc_id: e.title for e in entries}, llm, judge,
+        settings.llm.model if generate else None, judge_model,
+        progress=lambda msg: print(msg, file=sys.stderr), stage3=stage3,
+    )  # fmt: skip
+    json_path, md_path = write_report(report, Path(args.out_dir or settings.eval.reports_dir))
+    print(f"wrote {json_path}\nwrote {md_path}")
+    return 0
+
+
+def retriever_embedding(settings: Settings) -> str:
+    return (
+        build_embedder(settings.embedding).name
+        if settings.embedding.backend == "hashing"
+        else (f"st:{settings.embedding.model_name}")
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--config", help="path to settings.yaml")
+    common.add_argument(
+        "--backend",
+        choices=["sentence_transformers", "hashing"],
+        help="override embedding backend (hashing = non-semantic test backend)",
+    )
+    parser = argparse.ArgumentParser(prog="legalrag", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser(
+        "download", parents=[common], help="fetch CUAD annotations/PDFs, write manifest"
+    )
+    p.add_argument("--zip", help="path to a local CUAD_v1.zip (skips the Zenodo download)")
+    p.add_argument("--annotations", help="path to a local CUADv1.json / CUAD_v1.json")
+    p.set_defaults(func=cmd_download)
+
+    p = sub.add_parser("dev-render-pdfs", parents=[common], help="DEV ONLY: render synthetic PDFs")
+    p.set_defaults(func=cmd_dev_render_pdfs)
+
+    p = sub.add_parser("ingest", parents=[common], help="PDFs -> canonical text, chunks, indexes")
+    p.set_defaults(func=cmd_ingest)
+
+    for name, func, helptext in (
+        ("search", cmd_search, "retrieve passages"),
+        ("ask", cmd_ask, "retrieve and generate a cited answer"),
+    ):
+        p = sub.add_parser(name, parents=[common], help=helptext)
+        p.add_argument("query" if name == "search" else "question")
+        p.add_argument("--doc-id", action="append", help="contract scope (repeatable; required)")
+        p.add_argument("--mode", choices=[m.value for m in RetrievalMode], default="hybrid")
+        p.add_argument("--top-k", type=int, default=None)
+        if name == "ask":
+            p.add_argument("--json", action="store_true")
+            p.add_argument(
+                "--pipeline",
+                choices=["baseline", "verified"],
+                default="baseline",
+                help="verified = Stage 3: rerank, structured output, NLI check",
+            )
+        p.set_defaults(func=func)
+
+    p = sub.add_parser(
+        "fetch-models", parents=[common], help="download the reranker and NLI verifier once"
+    )
+    p.set_defaults(func=cmd_fetch_models)
+
+    p = sub.add_parser("list-models", help="list models already downloaded on this machine")
+    p.add_argument("--path", action="append", help="extra directory to scan (repeatable)")
+    p.add_argument("--no-default", action="store_true", help="skip the default locations")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--paths", action="store_true", help="also print where each model lives")
+    p.set_defaults(func=cmd_list_models)
+
+    p = sub.add_parser("doctor", parents=[common], help="check GPU, models, endpoint and data")
+    p.set_defaults(func=cmd_doctor)
+
+    golden = sub.add_parser("golden", help="build or validate the golden question set")
+    golden_sub = golden.add_subparsers(dest="golden_command", required=True)
+    p = golden_sub.add_parser(
+        "build", parents=[common], help="generate the golden set from CUAD labels"
+    )
+    p.add_argument("--seed", type=int, default=7)
+    p.add_argument("--out", help="output path (default: eval.golden_path)")
+    p.add_argument("--force", action="store_true", help="overwrite an existing (frozen) golden set")
+    p.set_defaults(func=cmd_golden_build)
+    p = golden_sub.add_parser("validate", parents=[common], help="check the golden set")
+    p.add_argument("--path")
+    p.set_defaults(func=cmd_golden_validate)
+
+    p = sub.add_parser(
+        "eval", parents=[common], help="run the golden set: retrieval, generation, judge"
+    )
+    p.add_argument("--name", default="baseline", help="report file name (reports/<name>.json/.md)")
+    p.add_argument("--split", choices=["dev", "test", "both"], default="dev")
+    p.add_argument(
+        "--final", action="store_true", help="confirm you are done tuning (needed for test)"
+    )
+    p.add_argument(
+        "--arms", default="dense,bm25,hybrid", help=f"comma list of {','.join(ALL_ARMS)}"
+    )
+    p.add_argument(
+        "--generate", default="hybrid", help="arms to run end-to-end with the LLM, or 'none'"
+    )
+    p.add_argument(
+        "--judge", action="store_true", help="also compute faithfulness / answer relevancy"
+    )
+    p.add_argument("--judge-model")
+    p.add_argument("--judge-base-url")
+    p.add_argument("--top-k", type=int)
+    p.add_argument("--limit", type=int, help="debug: only the first N questions per split")
+    p.add_argument("--golden")
+    p.add_argument("--out-dir")
+    p.set_defaults(func=cmd_eval)
+
+    p = sub.add_parser("check-retrieval", parents=[common], help="gold-span hit check on samples")
+    p.add_argument("--questions", default="examples/sample_questions.yaml")
+    p.add_argument("--top-k", type=int, default=5)
+    p.set_defaults(func=cmd_check_retrieval)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # Windows consoles default to cp1252, not UTF-8
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+    args = build_parser().parse_args(argv)
+    try:
+        return int(args.func(args))
+    except LegalRagError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

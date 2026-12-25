@@ -1,0 +1,63 @@
+# Settings for running everything on your own machine, offline.
+# tasks.ps1 uses this file automatically (via LEGALRAG_CONFIG).
+
+paths:
+  data_dir: data
+
+cuad:
+  github_zip_url: https://github.com/TheAtticusProject/cuad/raw/main/data.zip
+  zenodo_zip_url: https://zenodo.org/records/4595826/files/CUAD_v1.zip
+  sample_size: 20
+  sample_seed: 13
+
+embedding:
+  backend: sentence_transformers
+  # A Hugging Face repo id found in your local cache, OR a folder path such as
+  # C:/models/bge-small-en-v1.5  (forward slashes work on Windows).
+  model_name: BAAI/bge-base-en-v1.5   # already on this laptop; the spec default (bge-small) is not. Deviation is reported.
+  query_prefix: "Represent this sentence for searching relevant passages: "
+  batch_size: 32
+  device: auto        # auto = CUDA if PyTorch can see your RTX 4050, else CPU; use "cpu" to keep the GPU free for the LLM
+  offline: true       # never download; fail with a clear message if the model is not on disk
+
+retrieval:
+  candidate_k: 20
+  top_k: 5
+  rrf_k: 60
+
+rerank:                                # Stage 3; fetch once with .\tasks.ps1 fetch-models
+  # Deviation from the spec default (BAAI/bge-reranker-base), measured on the dev split:
+  # MiniLM 21/25 hit@5, MRR 0.773; bge-reranker-base 19/25, 0.600; no reranker 20/25, 0.627.
+  model_name: cross-encoder/ms-marco-MiniLM-L6-v2
+  candidate_k: 20                      # candidates per contract
+  batch_size: 16
+  device: auto                         # CPU works but is slow; see README_LOCAL.md
+  offline: true
+
+verifier:                              # Stage 3
+  model_name: cross-encoder/nli-deberta-v3-small
+  min_entailment: 0.5
+  device: auto
+  offline: true
+
+llm:                                   # a local OpenAI-compatible server
+  base_url: http://localhost:11434/v1  # Ollama. LM Studio's default is http://localhost:1234/v1
+  model: "qwen2.5:3b"                  # after `ollama pull qwen2.5:3b`; must match `ollama list` exactly
+  api_key_env: LLM_API_KEY             # local servers usually need no key
+  temperature: 0.0
+  max_tokens: 600                      # reasoning models (deepseek-r1) need 2000+; truncated output raises an error
+  timeout_s: 120
+  max_retries: 2
+
+eval:
+  golden_path: golden/golden_v1.yaml
+  reports_dir: reports
+  n_relevancy_questions: 3
+  judge:                               # model that scores faithfulness / answer relevancy
+    base_url: http://localhost:11434/v1
+    model: ""                          # empty = judged metrics are skipped (never self-judge by accident)
+    api_key_env: LLM_API_KEY
+    temperature: 0.0
+    max_tokens: 1500
+    timeout_s: 300
+    max_retries: 2

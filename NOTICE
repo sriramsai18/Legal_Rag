@@ -1,0 +1,17 @@
+Data attribution
+================
+This project uses the Contract Understanding Atticus Dataset (CUAD) v1:
+
+  Hendrycks, D., Burns, C., Chen, A., & Ball, R. (2021). CUAD: An Expert-Annotated NLP
+  Dataset for Legal Contract Review. NeurIPS 2021 Datasets and Benchmarks Track.
+  https://arxiv.org/abs/2103.06268
+
+CUAD is created by The Atticus Project and licensed under the Creative Commons Attribution 4.0
+International license (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+Source repository: https://github.com/TheAtticusProject/cuad (now The-Atticus-Project/cuad)
+The contracts are public SEC filings (EDGAR). The contracts and the full annotation file are
+not committed; `legalrag download` fetches them into the git-ignored data/raw/ directory. Short
+CUAD excerpts are included in golden/ (as gold evidence) and in reports/ (quoted in answers).
+
+Changes made: contract PDFs are converted to a canonical text with character offsets and page
+boxes, and CUAD answer spans are re-aligned onto that text (see src/legalrag/ingest/align_cuad.py).

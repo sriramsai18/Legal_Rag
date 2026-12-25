@@ -1,0 +1,147 @@
+"""Stage 3 answering: rerank -> structured statements per contract -> verify -> deliver or abstain.
+
+Only statements whose cited clause entails them are delivered. A question over several contracts is
+answered contract by contract, and is delivered only if every contract has a supported statement.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from legalrag.config import RerankConfig, VerifierConfig
+from legalrag.errors import LLMError
+from legalrag.generation.answer import AnswerResult
+from legalrag.generation.cite import build_context, resolve_citations
+from legalrag.generation.llm_client import StructuredClient
+from legalrag.generation.prompts import ABSTENTION_TEXT
+from legalrag.generation.structured import (
+    STRUCTURED_PROMPT_VERSION,
+    answer_schema,
+    build_structured_messages,
+    parse_structured,
+)
+from legalrag.retrieval.hybrid import HybridRetriever
+from legalrag.retrieval.rerank import Reranker, retrieve_reranked
+from legalrag.schemas import CheckedStatement, ContextItem
+from legalrag.verify.nli import Verifier
+
+
+@dataclass(frozen=True)
+class Stage3:
+    reranker: Reranker
+    verifier: Verifier
+    rerank: RerankConfig
+    verify: VerifierConfig
+
+
+def check_statements(
+    question: str, statements: list[CheckedStatement], context: list[ContextItem], stage3: Stage3
+) -> None:
+    """Fill ``support``, ``relevance`` and ``kept`` in place."""
+    text_of = {c.short_id: c.retrieved.chunk.text for c in context}
+    keys = [(s, i) for s in statements for i in s.cited_ids]
+    scores = stage3.verifier.entailment([(text_of[i], s.text) for s, i in keys])
+    for (s, i), score in zip(keys, scores, strict=True):
+        s.support[i] = round(score, 4)
+    relevance = stage3.reranker.score(question, [s.text for s in statements])
+    for s, rel in zip(statements, relevance, strict=True):
+        s.relevance = round(rel, 4)
+        s.kept = max(s.support.values()) >= stage3.verify.min_entailment
+
+
+def render_statements(
+    kept: list[CheckedStatement], doc_ids: Sequence[str], titles: dict[str, str], minimum: float
+) -> str:
+    """Statements with ``[C#]`` ids; only the ids that passed verification are printed."""
+    blocks: list[str] = []
+    for doc_id in doc_ids:
+        lines = [
+            f"{s.text.rstrip('.')} "
+            + "".join(f"[{i}]" for i in s.cited_ids if s.support[i] >= minimum)
+            + "."
+            for s in kept
+            if s.doc_id == doc_id
+        ]
+        body = " ".join(lines)
+        blocks.append(f"{titles.get(doc_id, doc_id)}: {body}" if len(doc_ids) > 1 else body)
+    return "\n\n".join(blocks)
+
+
+def answer_verified(
+    question: str,
+    doc_ids: Sequence[str],
+    retriever: HybridRetriever,
+    llm: StructuredClient,
+    titles: dict[str, str],
+    stage3: Stage3,
+    top_k: int,
+) -> AnswerResult:
+    docs = list(dict.fromkeys(doc_ids))
+    started = time.perf_counter()
+    retrieved = retrieve_reranked(
+        question, docs, retriever, stage3.reranker, stage3.rerank.candidate_k, top_k
+    )
+    latency = {"retrieve": (time.perf_counter() - started) * 1000.0}
+    context = build_context(retrieved)
+
+    raw: list[str] = []
+    statements: list[CheckedStatement] = []
+    model: str | None = None
+    prompt_tokens = completion_tokens = 0
+    latency["generate"] = 0.0
+    for doc_id in docs:
+        items = [c for c in context if c.retrieved.chunk.doc_id == doc_id]
+        if not items:
+            continue
+        ids = [c.short_id for c in items]
+        reply = llm.complete_json(
+            build_structured_messages(question, items, titles), answer_schema(ids)
+        )
+        raw.append(reply.text)
+        model = reply.model
+        latency["generate"] += reply.latency_ms
+        prompt_tokens += reply.prompt_tokens or 0
+        completion_tokens += reply.completion_tokens or 0
+        statements += [
+            CheckedStatement(doc_id=doc_id, text=s.statement, cited_ids=s.excerpt_ids, support={})
+            for s in parse_structured(reply.text, ids)
+        ]
+
+    started = time.perf_counter()
+    check_statements(question, statements, context, stage3)
+    latency["verify"] = (time.perf_counter() - started) * 1000.0
+
+    kept = [s for s in statements if s.kept]
+    reason: str | None = None
+    if not statements:
+        reason = "model_found_no_evidence"
+    elif not kept:
+        reason = "no_statement_passed_verification"
+    elif {s.doc_id for s in kept} != set(docs):
+        reason = "a_contract_has_no_supported_statement"
+
+    if reason:
+        resolved = resolve_citations(ABSTENTION_TEXT, context)
+    else:
+        text = render_statements(kept, docs, titles, stage3.verify.min_entailment)
+        resolved = resolve_citations(text, context)
+        if resolved.status != "ok":  # e.g. the model typed a stray [C9] inside a statement
+            raise LLMError(f"composed answer did not resolve: {resolved.status}")
+        resolved.answer_text = text
+    resolved.raw_output = "\n".join(raw)
+    return AnswerResult(
+        question=question,
+        doc_ids=docs,
+        status=resolved.status,
+        resolved=resolved,
+        retrieved=retrieved,
+        model=model,
+        prompt_version=STRUCTURED_PROMPT_VERSION,
+        latency_ms=latency,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        statements=statements,
+        abstain_reason=reason,
+    )

@@ -1,0 +1,4 @@
+# LF everywhere: golden-set hashes are computed from file bytes.
+* text=auto eol=lf
+*.pdf binary
+*.faiss binary
