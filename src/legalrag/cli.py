@@ -22,6 +22,11 @@ from legalrag.config import Settings, load_settings
 from legalrag.doctor import run_doctor
 from legalrag.errors import LegalRagError
 from legalrag.eval.build_golden import build_golden, render_review
+from legalrag.eval.build_golden_v2 import (
+    build_golden_v2,
+    pdf_text_ratios,
+    select_contracts,
+)
 from legalrag.eval.golden import Split, golden_hash, load_golden, save_golden, validate_golden
 from legalrag.eval.judge import Judge
 from legalrag.eval.report import write_report
@@ -118,7 +123,12 @@ def cmd_download(args: argparse.Namespace) -> int:
         )
         return 2
     contracts = load_cuad(annotations)
-    titles = select_sample(list(contracts), settings.cuad.sample_size, settings.cuad.sample_seed)
+    if args.keep_manifest:  # golden v2 froze its own contract list
+        titles = [e.title for e in read_manifest(settings.manifest_path)]
+    else:
+        titles = select_sample(
+            list(contracts), settings.cuad.sample_size, settings.cuad.sample_seed
+        )
     entries = build_manifest(titles)
     print(f"annotations: {annotations} ({len(contracts)} contracts); sampled {len(entries)}")
     try:
@@ -388,6 +398,42 @@ def cmd_golden_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_golden_build_v2(args: argparse.Namespace) -> int:
+    settings = _settings(args)
+    out = Path(args.out or settings.eval.golden_path)
+    if "v2" not in out.name or (out.exists() and not args.force):
+        print(
+            f"error: refusing to write {out}. Use the v2 settings (config/settings.v2.yaml); an "
+            "existing v2 set is frozen unless you pass --force.",
+            file=sys.stderr,
+        )
+        return 2
+    contracts = load_cuad(Path(args.annotations))
+    v1_titles = [e.title for e in read_manifest(Path(args.exclude_manifest))]
+    titles, skipped = select_contracts(
+        contracts, v1_titles, pdf_text_ratios(Path(args.zip)), args.seed
+    )
+    entries = build_manifest(titles)
+    golden = build_golden_v2(entries, contracts, args.seed)
+    problems = validate_golden(golden, {e.doc_id for e in entries})
+    if problems:
+        print("error: generated set is invalid:\n  " + "\n  ".join(problems), file=sys.stderr)
+        return 2
+    write_manifest(entries, settings.manifest_path)
+    save_golden(golden, out)
+    # The review sheet leaves the sealed test questions out, so nobody tunes on them by accident.
+    visible = golden.model_copy(
+        update={"questions": [q for q in golden.questions if q.split != "test"]}
+    )
+    review = out.with_name("REVIEW_V2.md")
+    review.write_text(
+        render_review(visible, {e.doc_id: e.title for e in entries}), encoding="utf-8"
+    )
+    print(f"wrote {out} ({len(golden.questions)} questions), {settings.manifest_path}, {review}")
+    print(f"skipped while sampling: {dict(skipped)}")
+    return 0
+
+
 def cmd_golden_validate(args: argparse.Namespace) -> int:
     settings = _settings(args)
     path = Path(args.path or settings.eval.golden_path)
@@ -416,6 +462,9 @@ def cmd_eval(args: argparse.Namespace) -> int:
     golden_path = Path(args.golden or settings.eval.golden_path)
     entries = read_manifest(settings.manifest_path)
     golden = load_golden(golden_path)
+    if any(s not in golden.splits for s in splits):
+        print(f"error: {golden_path} has no '{args.split}' split", file=sys.stderr)
+        return 2
     problems = validate_golden(golden, {e.doc_id for e in entries})
     if problems:
         print("error: golden set is invalid:\n  " + "\n  ".join(problems), file=sys.stderr)
@@ -495,6 +544,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--zip", help="path to a local CUAD_v1.zip (skips the Zenodo download)")
     p.add_argument("--annotations", help="path to a local CUADv1.json / CUAD_v1.json")
+    p.add_argument(
+        "--keep-manifest", action="store_true", help="fetch the contracts already in the manifest"
+    )
     p.set_defaults(func=cmd_download)
 
     p = sub.add_parser("dev-render-pdfs", parents=[common], help="DEV ONLY: render synthetic PDFs")
@@ -557,6 +609,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", help="output path (default: eval.golden_path)")
     p.add_argument("--force", action="store_true", help="overwrite an existing (frozen) golden set")
     p.set_defaults(func=cmd_golden_build)
+    p = golden_sub.add_parser(
+        "build-v2", parents=[common], help="select 100 new contracts and generate golden set v2"
+    )
+    p.add_argument("--zip", required=True, help="CUAD_v1.zip (PDFs are checked for real text)")
+    p.add_argument("--annotations", default="data/raw/CUADv1.json")
+    p.add_argument("--exclude-manifest", default="data/manifest.json", help="contracts used in v1")
+    p.add_argument("--seed", type=int, default=11)
+    p.add_argument("--out")
+    p.add_argument("--force", action="store_true", help="overwrite the frozen v2 set")
+    p.set_defaults(func=cmd_golden_build_v2)
     p = golden_sub.add_parser("validate", parents=[common], help="check the golden set")
     p.add_argument("--path")
     p.set_defaults(func=cmd_golden_validate)
@@ -565,7 +627,7 @@ def build_parser() -> argparse.ArgumentParser:
         "eval", parents=[common], help="run the golden set: retrieval, generation, judge"
     )
     p.add_argument("--name", default="baseline", help="report file name (reports/<name>.json/.md)")
-    p.add_argument("--split", choices=["dev", "test", "both"], default="dev")
+    p.add_argument("--split", choices=["dev", "gate", "test", "both"], default="dev")
     p.add_argument(
         "--final", action="store_true", help="confirm you are done tuning (needed for test)"
     )

@@ -9,6 +9,8 @@ data/canonical/
 data/index/
 data/eval_cache/
 data/answer_cache/
+data_v2/*
+!data_v2/manifest.json
 .env
 *.egg-info/
 dist/

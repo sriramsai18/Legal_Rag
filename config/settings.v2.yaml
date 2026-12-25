@@ -1,0 +1,9 @@
+# Golden set v2: 100 new contracts in their own data folder, so v1 data and results stay untouched.
+# Everything not set here comes from settings.local.yaml.  Use:  .\tasks.ps1 <task> -V2
+extends: settings.local.yaml
+
+paths:
+  data_dir: data_v2
+
+eval:
+  golden_path: golden/golden_v2.yaml

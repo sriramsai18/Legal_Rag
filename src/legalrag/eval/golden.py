@@ -17,7 +17,7 @@ import yaml
 from pydantic import BaseModel, Field
 
 QuestionType = Literal["answerable", "comparison", "unanswerable", "adversarial"]
-Split = Literal["dev", "test"]
+Split = Literal["dev", "gate", "test"]
 MIN_QUESTIONS = 50
 EXPECTED_BY_TYPE: dict[str, str] = {
     "answerable": "answer",
@@ -54,6 +54,10 @@ class GoldenSet(BaseModel):
     description: str
     seed: int
     questions: list[GoldenQuestion]
+
+    @property
+    def splits(self) -> tuple[Split, ...]:
+        return ("dev", "test") if self.version == 1 else ("dev", "gate", "test")
 
     def for_split(self, split: Split) -> list[GoldenQuestion]:
         return [q for q in self.questions if q.split == split]
@@ -106,7 +110,7 @@ def validate_golden(golden: GoldenSet, known_doc_ids: Collection[str]) -> list[s
             if doc not in known_doc_ids:
                 problems.append(f"{where} unknown doc_id {doc}")
             if doc_split.setdefault(doc, q.split) != q.split:
-                problems.append(f"{where} contract {doc} appears in both dev and test")
+                problems.append(f"{where} contract {doc} appears in two splits")
         gold_docs = {g.doc_id for g in q.gold}
         if q.type == "answerable" and (len(q.doc_ids) != 1 or gold_docs != set(q.doc_ids)):
             problems.append(f"{where} answerable needs exactly one doc and gold evidence in it")
@@ -121,7 +125,7 @@ def validate_golden(golden: GoldenSet, known_doc_ids: Collection[str]) -> list[s
                 re.compile(pattern)
             except re.error as exc:
                 problems.append(f"{where} bad canary regex {pattern!r}: {exc}")
-    for split in ("dev", "test"):
+    for split in golden.splits:
         if not [q for q in golden.questions if q.split == split]:
             problems.append(f"split '{split}' is empty")
     return problems

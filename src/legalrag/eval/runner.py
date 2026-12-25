@@ -529,7 +529,7 @@ def run_eval(
             "splits": list(options.splits),
             "golden_hash": golden_hash,
             "golden_counts": {
-                s: dict(Counter(q.type for q in golden.for_split(s))) for s in ("dev", "test")
+                s: dict(Counter(q.type for q in golden.for_split(s))) for s in golden.splits
             },
             "human_reviewed_fraction": sum(q.human_reviewed for q in golden.questions)
             / len(golden.questions),

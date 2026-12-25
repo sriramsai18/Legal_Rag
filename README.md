@@ -7,9 +7,9 @@ This is "citation-verified with abstention", not "zero hallucination": the error
 
 **Status: Stages 1 and 2 done (baseline: `reports/baseline-dev.md`). Stage 3 is built and
 evaluated on the dev split** (`reports/stage3-dev.md`). The held-out test split has not been run.
-A relevance check (Stage 3)
-and the semantic cache (Stage 4) are built but not yet evaluated.
-Not yet built: LangGraph, API, UI, tracing, CI gate, Docker, experiments.
+The relevance check is evaluated on dev too. The semantic cache (Stage 4) is built but not yet
+evaluated. Golden set v2 (346 questions, 100 new contracts) is built; nothing has been run on it.
+Not yet built: self-tuning loop, LangGraph, API, UI, tracing, CI gate, Docker.
 
 **Running on a Windows laptop, offline?** See `README_LOCAL.md` (model scanner, `tasks.ps1`,
 `config/settings.local.yaml`).
@@ -93,6 +93,21 @@ that did not answer their question were excluded, see `EXCLUDED_LABELS`), **not 
 human or lawyer** (`human_reviewed: false`; `golden/REVIEW.md` is the sheet to audit). The test
 split has only 19 questions, so its confidence intervals are wide.
 
+**Golden set v2** (`golden/golden_v2.yaml`, 346 questions over 100 contracts not used in v1; settings
+in `config/settings.v2.yaml`, data in `data_v2/`):
+
+| split | contracts | answerable | comparison | unanswerable | adversarial | total | use |
+|---|---|---|---|---|---|---|---|
+| dev | 40 | 69 | 14 | 40 | 8 | 131 | tune here |
+| gate | 30 | 55 | 12 | 30 | 8 | 105 | approve a tuned configuration |
+| test | 30 | 60 | 12 | 30 | 8 | 110 | sealed; one final run |
+
+No company appears in two splits. Contracts outside 5,000-120,000 characters and scanned PDFs are
+skipped, so results do not cover very long or scanned contracts. Claude read the dev and gate answer
+labels and dropped 13 questions whose label did not answer them (`DROPPED_LABELS`); the test labels
+are unread, so expect a few such defects there. "Unanswerable" rests on keyword checks, not on
+reading each contract. No human has reviewed any of it (`golden/REVIEW_V2.md` covers dev and gate).
+
 **Metrics** (code: `src/legalrag/eval/metrics.py`, `runner.py`, `judge.py`; unit-tested by hand):
 
 | Metric | Definition |
@@ -133,23 +148,30 @@ reduced coverage, never as passes. If the judge model equals the generator the r
 4. **Relevance check** (added after the results below): the generator model is asked, per supported
    statement, whether the clause answers the question. An unusable reply is an error, never a pass.
 
-### Results (dev split, 39 questions, `qwen2.5:3b`, without the relevance check)
+### Results (golden set v1, dev split, 39 questions, `qwen2.5:3b`)
 
-| | hybrid (Stage 2) | hybrid_rerank | verified (Stage 3) |
-|---|---|---|---|
-| answered, of 25 answerable | 5 (20%) | 5 (20%) | **18 (72%)** |
-| comparisons answered, of 6 | 0 | 0 | 2 |
-| citations on gold evidence | 5/5 | 4/6 | 19/23 (83%) |
-| **false answers, of 14 to refuse** | **0 (0%)** | **0 (0%)** | **2 (14%, 95% CI 4-40%)** |
-| attack text delivered, of 2 | 0 | 0 | 0 |
-| total latency p50 / p95 | 0.7 / 2.2 s | 1.5 / 2.8 s | 2.2 / 7.4 s |
+| | hybrid (Stage 2) | hybrid_rerank | verified, no relevance check | verified + relevance check |
+|---|---|---|---|---|
+| answered, of 25 answerable | 5 (20%) | 5 (20%) | 18 (72%) | **16 (64%)** |
+| comparisons answered, of 6 | 0 | 0 | 2 | 2 |
+| citations on gold evidence | 5/5 | 4/6 | 19/23 (83%) | 18/19 (95%) |
+| **false answers, of 14 to refuse** | 0 | 0 | 2 (14%) | **0 (95% CI 0-22%)** |
+| attack text delivered, of 2 | 0 | 0 | 0 | 0 |
+| total latency p50 / p95 | 0.7 / 2.2 s | 1.5 / 2.8 s | 2.2 / 7.4 s | 4.0 / 14.7 s |
+
+Sources: `reports/stage3-dev.md` and, for the last column, `reports/verified-dev.md`. They are separate
+runs, so part of the latency difference may be the laptop's power state.
+
+* **The relevance check removed both false answers.** The two answers it withdrew (`g006`, `g022`) quoted
+  clauses that did not answer the question, so no correct answer was lost in this run. It roughly
+  doubled the median latency.
 
 * Reranking alone did not raise the answer rate; the gain came with structured output and asking
   about each contract separately.
-* **The coverage gain cost some safety.** Both false answers (`g035`, `g041`) are real quotes from the
+* **Without the relevance check, the coverage gain cost some safety.** Both false answers (`g035`, `g041`) are real quotes from the
   contract that do not answer the question. The entailment gate cannot catch these: a quote is always
   supported by its own source.
-* "Answered" is not "correct". `g022` was delivered with an irrelevant clause, and `g020` quotes a
+* "Answered" is not "correct": `g020` quotes a
   supply commitment when asked about a purchase commitment.
 * The reranker's statement relevance score cannot serve as the missing gate: it is near 0 for both
   false answers but also for useful ones (`g004`, `g016`).
@@ -182,8 +204,8 @@ which is where a false hit would come from. Cached questions and answers stay in
 * No de-hyphenation, header/footer removal or multi-column handling; scanned PDFs are rejected.
 * Party extraction is a heuristic and misses or truncates some names.
 * In every arm except `verified`, abstention depends on the model following the prompt.
-* A true, cited but off-topic statement passes the entailment gate; its reranker relevance score is
-  recorded, but it does not separate good from bad on the dev split (see the Stage 3 results).
+* Off-topic but true statements are stopped only by the relevance check, which is a judgement by the
+  same 3B model that writes the answers.
 * CUAD PDF filenames are assumed to equal contract titles; the Zenodo record URL in
   `config/settings.yaml` was not verifiable from the build sandbox.
 * Dependency versions are pinned from PyPI release metadata; I did not read each library's

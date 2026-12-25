@@ -121,6 +121,18 @@ the very end of tuning, for the numbers you intend to report.
 `reports\retrieval-dev.md` and `reports\baseline-dev.md` (plus the `.json` files) after the runs above, and
 the one-line timing for `-Limit 5`. Those are the first real numbers.
 
+## Golden set v2: runbook
+
+`-V2` points a task at the 100 new contracts in `data_v2\`; without it you get v1 as before.
+```powershell
+.\tasks.ps1 download -V2 -Zip C:\path\to\CUAD_v1.zip   # 100 PDFs, about 57 MB
+.\tasks.ps1 ingest -V2                                 # embeds about 4,000 chunks; slow on a CPU
+.\tasks.ps1 golden-validate -V2                        # 346 questions
+.\tasks.ps1 eval-verified -V2 -Limit 5                 # timing first
+.\tasks.ps1 eval-verified -V2                          # 131 dev questions -> reports\verified-dev-v2.*
+```
+Do not run `-Split gate` while tuning, and leave `-Split test -Final` for the end.
+
 ## Stage 3: runbook
 
 Plug the laptop in first: on battery the GPU was capped at 210-600 MHz and answers took 5-20 s

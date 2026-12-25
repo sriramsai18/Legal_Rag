@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, Field
@@ -137,18 +137,38 @@ class Settings(BaseModel):
         return self.paths.data_dir / "manifest.json"
 
 
+def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    merged = dict(base)
+    for key, value in override.items():
+        old = merged.get(key)
+        merged[key] = (
+            _merge(old, value) if isinstance(old, dict) and isinstance(value, dict) else value
+        )
+    return merged
+
+
+def _read_yaml(path: Path) -> dict[str, Any]:
+    """One settings file; ``extends: other.yaml`` (same folder) supplies the defaults."""
+    if not path.is_file():
+        raise ConfigError(f"settings file not found: {path}")
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ConfigError(f"settings file is not a mapping: {path}")
+    parent = raw.pop("extends", None)
+    if parent is None:
+        return raw
+    if (path.parent / str(parent)).resolve() == path.resolve():
+        raise ConfigError(f"{path} extends itself")
+    return _merge(_read_yaml(path.parent / str(parent)), raw)
+
+
 def load_settings(path: Path | None = None) -> Settings:
     """Load settings from ``path``, ``$LEGALRAG_CONFIG`` or ``config/settings.yaml``.
 
     ``LLM_BASE_URL`` and ``LLM_MODEL`` override the YAML (empty values are ignored).
     """
     config_path = path or Path(os.environ.get("LEGALRAG_CONFIG", "config/settings.yaml"))
-    if not config_path.is_file():
-        raise ConfigError(f"settings file not found: {config_path}")
-    raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        raise ConfigError(f"settings file is not a mapping: {config_path}")
-    settings = Settings.model_validate(raw)
+    settings = Settings.model_validate(_read_yaml(config_path))
     base_url = os.environ.get("LLM_BASE_URL", "").strip()
     model = os.environ.get("LLM_MODEL", "").strip()
     if base_url:

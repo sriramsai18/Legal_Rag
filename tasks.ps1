@@ -18,6 +18,7 @@ Windows task runner (replaces the Makefile).   Usage:  .\tasks.ps1 <task> [optio
   eval-stage3 [-JudgeModel m]     hybrid vs hybrid_rerank vs verified, each end to end (slow)
   eval-ablation [-JudgeModel m]   dense vs bm25 vs hybrid, each end to end (slow)
       add -Limit 5 to try 5 questions first; -Final -Split test only for the one final test run
+      add -V2 to download, ingest, golden-validate, ask, cache-* or eval-* for the 100-contract set
   test | lint | check             pytest | ruff | ruff + mypy + pytest
 #>
 param(
@@ -31,11 +32,15 @@ param(
     [switch]$Final,
     [switch]$Verified,
     [switch]$Cache,
+    [switch]$V2,
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest
 )
 $ErrorActionPreference = "Stop"
+if ($env:LEGALRAG_CONFIG -like "config\settings.*.yaml") { $env:LEGALRAG_CONFIG = "" }  # set by an earlier run
 Set-Location $PSScriptRoot
-if (-not $env:LEGALRAG_CONFIG -and (Test-Path "config\settings.local.yaml")) {
+if ($V2) {
+    $env:LEGALRAG_CONFIG = "config\settings.v2.yaml"
+} elseif (-not $env:LEGALRAG_CONFIG -and (Test-Path "config\settings.local.yaml")) {
     $env:LEGALRAG_CONFIG = "config\settings.local.yaml"
 }
 
@@ -60,6 +65,7 @@ switch ($Task) {
     "download"     {
         $a = @("run", "legalrag", "download")
         if ($Zip) { $a += @("--zip", $Zip) }
+        if ($V2) { $a += "--keep-manifest" }
         Invoke-Native "uv" ($a + $Rest)
     }
     "ingest"       { Invoke-Native "uv" (@("run", "legalrag", "ingest") + $Rest) }
@@ -77,14 +83,15 @@ switch ($Task) {
     "golden-validate" { Invoke-Native "uv" @("run", "legalrag", "golden", "validate") }
     { $_ -in "eval-retrieval", "eval-baseline", "eval-ablation", "eval-verified", "eval-stage3" } {
         $a = @("run", "legalrag", "eval", "--split", $Split)
+        $Suffix = if ($V2) { "$Split-v2" } else { $Split }
         switch ($Task) {
-            "eval-retrieval" { $a += @("--name", "retrieval-$Split", "--generate", "none") }
-            "eval-baseline"  { $a += @("--name", "baseline-$Split", "--arms", "hybrid", "--generate", "hybrid") }
-            "eval-ablation"  { $a += @("--name", "ablation-$Split", "--arms", "dense,bm25,hybrid", "--generate", "dense,bm25,hybrid") }
+            "eval-retrieval" { $a += @("--name", "retrieval-$Suffix", "--generate", "none") }
+            "eval-baseline"  { $a += @("--name", "baseline-$Suffix", "--arms", "hybrid", "--generate", "hybrid") }
+            "eval-ablation"  { $a += @("--name", "ablation-$Suffix", "--arms", "dense,bm25,hybrid", "--generate", "dense,bm25,hybrid") }
         }
         switch ($Task) {
-            "eval-verified"  { $a += @("--name", "verified-$Split", "--arms", "verified", "--generate", "verified") }
-            "eval-stage3"    { $a += @("--name", "stage3-$Split", "--arms", "hybrid,hybrid_rerank,verified", "--generate", "hybrid,hybrid_rerank,verified") }
+            "eval-verified"  { $a += @("--name", "verified-$Suffix", "--arms", "verified", "--generate", "verified") }
+            "eval-stage3"    { $a += @("--name", "stage3-$Suffix", "--arms", "hybrid,hybrid_rerank,verified", "--generate", "hybrid,hybrid_rerank,verified") }
         }
         if ($JudgeModel) { $a += @("--judge", "--judge-model", $JudgeModel) }
         if ($Limit -gt 0) { $a += @("--limit", $Limit) }

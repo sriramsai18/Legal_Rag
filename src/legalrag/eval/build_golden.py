@@ -323,7 +323,7 @@ def render_review(golden: GoldenSet, titles: dict[str, str]) -> str:
         "# Golden set review sheet",
         "",
         f"{len(golden.questions)} questions. Check each label against the contract, then set "
-        "`human_reviewed: true` in `golden/golden_v1.yaml`.",
+        "`human_reviewed: true` in the golden YAML file.",
         "",
     ]
     for q in golden.questions:
