@@ -248,13 +248,16 @@ report shows counts, not question ids, so nobody tunes on them. `legalrag promot
 recorded pass and adds an entry to `config/promoted.yaml`; `legalrag rollback` removes the newest one.
 
 **Second check.** `verifier.second_model` names one or more other LLMs on the same server (separated by
-commas). They judge only the statements the first check accepted, and all must agree (off by default,
-still being measured). On dev `llama3.2:3b` and `gemma3:4b` each removed 4 of 16 risky answers, too few
+commas). They judge only the statements the first check accepted, and all must agree. **Off by default:
+it failed the gate.** On dev `llama3.2:3b` and `gemma3:4b` each removed 4 of 16 risky answers, too few
 to rule out luck, but almost entirely different ones, which is why `second-both` was added. The
 first judge is the model that wrote the answer, and a new prompt for it (`relevance-v2`) raised false
 answers on dev from 1/48 to 7/48. Such a check can only withhold answers, so it is a *safety* trial: it
 must remove at least 2 risky answers for every right answer it loses, on dev with p < 0.05 and then on
 gate.
+
+Gate result of `second-both`: risky answers 16 to 9 and false answers 4/35 to 1/35, but right answers
+27/66 to 22/66. That is 7 risky removed for 5 right lost, below the 2-to-1 rule fixed beforehand.
 
 **Cut-off conditions.** A word-for-word quote can still mislead if it stops before "provided that" or
 skips "except for". In the first v2 dev run this affected 10 of the 59 delivered statements, which
