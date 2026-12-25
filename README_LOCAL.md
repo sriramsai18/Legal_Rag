@@ -139,6 +139,9 @@ Do not run `-Split gate` while tuning, and leave `-Split test -Final` for the en
 .\tasks.ps1 experiment -V2 -Group clause -Only complete-quotes -Limit 6   # smoke test
 .\tasks.ps1 experiment -V2 -Group clause      # baseline + 5 trials
 .\tasks.ps1 experiment -V2 -Group relevance
+ollama pull llama3.2:3b                       # about 2 GB, once
+ollama pull gemma3:4b                         # about 3.3 GB, once
+.\tasks.ps1 experiment -V2 -Group second      # an independent model must agree
 .\tasks.ps1 experiment -V2 -Group rewrite
 .\tasks.ps1 experiment -V2 -Group chunks      # embeds all contracts again for each trial
 ```

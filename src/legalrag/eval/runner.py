@@ -560,6 +560,7 @@ def run_eval(
                 "verifier": stage3.verifier.name,
                 "prompt_version": stage3.answer.prompt,
                 "checks_version": CHECKS_VERSION,
+                "second_model": stage3.verify.second_model or None,
                 "relevance_prompt_version": stage3.verify.relevance_prompt
                 if stage3.verify.check_relevance
                 else None,

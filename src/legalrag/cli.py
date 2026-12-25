@@ -7,6 +7,7 @@ import json
 import sys
 import time
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,7 @@ from legalrag.eval.build_golden_v2 import (
 from legalrag.eval.experiments import (
     BASELINE,
     CachedLLM,
+    Goal,
     Trial,
     append_ledger,
     apply_trial,
@@ -99,6 +101,14 @@ def _stage3(settings: Settings) -> Stage3:
         verify=settings.verifier,
         answer=settings.answer,
     )
+
+
+def _second_client(settings: Settings) -> OpenAICompatibleClient | None:
+    """Client for the independent second check, on the same server as the main model."""
+    model = settings.verifier.second_model
+    if not model:
+        return None
+    return OpenAICompatibleClient(settings.llm.model_copy(update={"model": model}))
 
 
 def cmd_fetch_models(args: argparse.Namespace) -> int:
@@ -290,7 +300,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
             retriever,
             llm,
             titles,
-            _stage3(settings),
+            replace(_stage3(settings), second=_second_client(settings)),
             args.top_k or settings.retrieval.top_k,
         )
     else:
@@ -527,7 +537,11 @@ def cmd_eval(args: argparse.Namespace) -> int:
     if unknown:
         print(f"error: unknown arm(s) {unknown}; choose from {list(ALL_ARMS)}", file=sys.stderr)
         return 2
-    stage3 = _stage3(settings) if any(a in STAGE3_ARMS for a in arms) else None
+    stage3 = (
+        replace(_stage3(settings), second=_second_client(settings))
+        if any(a in STAGE3_ARMS for a in arms)
+        else None
+    )
     options = RunOptions(
         name=args.name, splits=splits, arms=arms, generate_arms=generate,
         top_k=args.top_k or settings.retrieval.top_k, limit=args.limit,
@@ -601,6 +615,7 @@ class _TrialRunner:
         index_meta = IndexMeta.model_validate_json(
             (config.index_dir / META_FILE).read_text(encoding="utf-8")
         )
+        stage3 = replace(_stage3(config), second=self._second(config))
         golden = split_only(self.golden, split, limit)
         print(f"{name}: running {len(golden.questions)} {split} questions")
         llm.reset_counters()
@@ -611,7 +626,7 @@ class _TrialRunner:
             ),
             golden, self.digest, load_retriever(config, embedder), index_meta,
             load_aligned_spans(config), self.titles, llm, None, self.settings.llm.model, None,
-            progress=lambda msg: print(msg, file=sys.stderr), stage3=_stage3(config),
+            progress=lambda msg: print(msg, file=sys.stderr), stage3=stage3,
         )  # fmt: skip
         records = report["splits"][split]["arms"]["verified"]["questions"]
         if records and all(r["status"] == "llm_error" for r in records):
@@ -624,6 +639,23 @@ class _TrialRunner:
             partial.write_text(json.dumps(saved), encoding="utf-8")
             partial.replace(raw_path)
         return saved
+
+    def _second(self, config: Settings) -> CachedLLM | None:
+        client = _second_client(config)
+        if client is None:
+            return None
+        model = config.verifier.second_model
+        try:  # otherwise only the questions that reach this check would fail, one by one
+            client.complete([{"role": "user", "content": "Reply with OK."}])
+        except LLMError as exc:
+            raise LLMError(
+                f"second model '{model}' does not answer. Get it with `ollama pull {model}` ({exc})"
+            ) from exc
+        return CachedLLM(
+            client,
+            {**config.llm.model_dump(mode="json"), "model": model},
+            self.settings.paths.data_dir / "eval_cache" / "llm.jsonl",
+        )
 
 
 def cmd_experiment(args: argparse.Namespace) -> int:
@@ -644,7 +676,8 @@ def cmd_experiment(args: argparse.Namespace) -> int:
     results: list[dict[str, Any]] = []
     for name, config in plan:
         row = runner.run(name, config, "dev", args.limit)
-        comparison = compare(results[0]["records"], row["records"]) if results else None
+        goal: Goal = next((t.goal for t in trials if t.name == name), "accuracy")
+        comparison = compare(results[0]["records"], row["records"], goal) if results else None
         row["comparison"] = comparison
         results.append(row)
         if comparison and not args.limit:  # a partial run is a smoke test, not a result
@@ -696,11 +729,13 @@ def cmd_gate(args: argparse.Namespace) -> int:
     base, new = (runner.run(n, c, "gate") for n, c in ((BASELINE, settings), (trial.name, config)))
     if base["score"].llm_errors or new["score"].llm_errors:
         raise LLMError("some LLM calls failed, so nothing was recorded; run the same command again")
-    comparison = compare(base["records"], new["records"])
-    verdict = gate_verdict(base["score"], new["score"])
+    comparison = compare(base["records"], new["records"], trial.goal)
+    verdict = gate_verdict(base["score"], new["score"], trial.goal)
     path = runner.out_dir / f"gate-{trial.name}.md"
     path.write_text(
-        render_gate(trial.name, base["score"], new["score"], comparison, verdict, runner.digest),
+        render_gate(
+            trial.name, base["score"], new["score"], comparison, verdict, runner.digest, trial.goal
+        ),
         encoding="utf-8",
     )
     append_ledger(

@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from math import comb
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -33,12 +33,15 @@ from legalrag.verify.relevance import RELEVANCE_PROMPTS
 
 TUNABLE = ("ingest", "retrieval", "rerank", "verifier", "answer")
 BASELINE = "baseline"
+Goal = Literal["accuracy", "safety"]
+MIN_RISKY_PER_RIGHT = 2  # a safety trial must remove at least this many risky answers per right one
 
 
 class Trial(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     name: str
     why: str
+    goal: Goal = "accuracy"
     overrides: dict[str, Any] = Field(alias="set")
 
 
@@ -94,9 +97,12 @@ def trial_key(
     split: Split = "dev",
 ) -> str:
     """Everything that can change a result; a finished trial with the same key is reused."""
+    sections = {s: getattr(settings, s).model_dump(mode="json") for s in TUNABLE}
+    if not settings.verifier.second_model:  # off: keep the keys of runs made before it existed
+        del sections["verifier"]["second_model"]
     return _digest(
         {
-            "settings": {s: getattr(settings, s).model_dump(mode="json") for s in TUNABLE},
+            "settings": sections,
             "embedding": settings.embedding.model_dump(mode="json"),
             "llm": settings.llm.model_dump(mode="json"),
             "prompts": [
@@ -244,7 +250,15 @@ class Comparison:
     verdict: str
 
 
-def compare(base: Sequence[dict[str, Any]], trial: Sequence[dict[str, Any]]) -> Comparison:
+def _worth_it(old: Score, new: Score) -> bool:
+    """Abstaining beats a wrong answer, but not at any price."""
+    lost = max(0, old.right - new.right)
+    return old.risky - new.risky >= max(1, MIN_RISKY_PER_RIGHT * lost)
+
+
+def compare(
+    base: Sequence[dict[str, Any]], trial: Sequence[dict[str, Any]], goal: Goal = "accuracy"
+) -> Comparison:
     b, t = {r["id"]: r for r in base}, {r["id"]: r for r in trial}
     if b.keys() != t.keys():
         raise ValueError("the two runs do not cover the same questions")
@@ -263,7 +277,14 @@ def compare(base: Sequence[dict[str, Any]], trial: Sequence[dict[str, Any]]) -> 
     elif new.llm_errors > old.llm_errors:
         verdict = "REJECT: more LLM errors"
     elif new.right < old.right and new.risky < old.risky:
-        verdict = "TRADE-OFF: safer, but fewer right answers"
+        if goal == "safety" and _worth_it(old, new):
+            verdict = (
+                "WIN on dev for safety: try it on the gate split"
+                if p_risky < 0.05
+                else "PROMISING: safer, but could be luck"
+            )
+        else:
+            verdict = "TRADE-OFF: safer, but fewer right answers"
     elif new.right < old.right:
         verdict = "REJECT: fewer right answers"
     elif new.right == old.right and new.risky == old.risky:
@@ -283,8 +304,29 @@ GATE_RULE = (
 )
 
 
-def gate_verdict(base: Score, trial: Score) -> str:
-    """``GATE_RULE``, fixed before the first gate run. It confirms the dev win; it is no p-test."""
+SAFETY_RULE = (
+    "No more false answers and no more LLM errors than the baseline, fewer risky answers, and at "
+    f"least {MIN_RISKY_PER_RIGHT} risky answers removed for every right answer lost."
+)
+
+
+def gate_rule(goal: Goal) -> str:
+    return SAFETY_RULE if goal == "safety" else GATE_RULE
+
+
+def gate_verdict(base: Score, trial: Score, goal: Goal = "accuracy") -> str:
+    """``gate_rule``, fixed before the gate run. It confirms the dev win; it is no p-test."""
+    if goal == "safety":
+        reasons = [
+            reason
+            for bad, reason in (
+                (trial.false_answers > base.false_answers, "more false answers"),
+                (trial.llm_errors > base.llm_errors, "more LLM errors"),
+                (not _worth_it(base, trial), "too few risky answers removed"),
+            )
+            if bad
+        ]
+        return f"FAIL: {', '.join(reasons)}" if reasons else "PASS"
     failed = [
         reason
         for bad, reason in (
@@ -343,7 +385,8 @@ def rollback(path: Path) -> str:
 
 
 def render_gate(name: str, base: Score, trial: Score, comparison: Comparison, verdict: str,
-                golden_hash: str) -> str:  # fmt: skip
+                golden_hash: str,
+    goal: Goal = "accuracy") -> str:  # fmt: skip
     """Counts only: listing gate questions would invite tuning on them."""
     c = comparison
 
@@ -360,7 +403,7 @@ def render_gate(name: str, base: Score, trial: Score, comparison: Comparison, ve
             "",
             f"Gate split, {base.n} questions, golden set `{golden_hash}`. Run once per candidate.",
             "",
-            f"**Rule, fixed before the run:** {GATE_RULE}",
+            f"**Rule, fixed before the run:** {gate_rule(goal)}",
             "",
             "| | right | risky shown | false answers | off-label | cut quotes | clause retrieved "
             "| LLM errors |",

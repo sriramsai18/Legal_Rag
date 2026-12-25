@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from legalrag.config import AnswerConfig, RerankConfig, VerifierConfig
-from legalrag.errors import LLMError
+from legalrag.errors import ConfigError, LLMError
 from legalrag.generation.answer import AnswerResult
 from legalrag.generation.cite import build_context, resolve_citations
 from legalrag.generation.llm_client import StructuredClient
@@ -40,6 +40,7 @@ class Stage3:
     rerank: RerankConfig
     verify: VerifierConfig
     answer: AnswerConfig = field(default_factory=AnswerConfig)
+    second: StructuredClient | None = None  # client for ``verify.second_model``
 
 
 def is_supported(statement: CheckedStatement, minimum: float) -> bool:
@@ -105,6 +106,12 @@ def check_statements(
             s.answers_question = verdict.answers_question
             s.clause_topic = verdict.clause_topic
             s.kept = verdict.answers_question
+        if s.kept and stage3.second is not None:
+            # The first judge also wrote the answer, so it tends to repeat its own mistake.
+            second = check_relevance(
+                stage3.second, question, s.text, stage3.verify.relevance_prompt
+            )
+            s.second_check = s.kept = second.answers_question
 
 
 def render_statements(
@@ -134,6 +141,8 @@ def answer_verified(
     stage3: Stage3,
     top_k: int,
 ) -> AnswerResult:
+    if stage3.verify.second_model and stage3.second is None:
+        raise ConfigError("verifier.second_model is set but its client is missing")
     docs = list(dict.fromkeys(doc_ids))
     started = time.perf_counter()
     also_search = rewrite_query(llm, question) if stage3.answer.rewrite_query else []

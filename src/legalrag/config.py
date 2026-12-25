@@ -70,6 +70,7 @@ class VerifierConfig(BaseModel):
     min_entailment: float = Field(default=0.5, ge=0, le=1)
     check_relevance: bool = True  # one extra LLM call per supported statement
     relevance_prompt: Literal["relevance-v1", "relevance-v2"] = "relevance-v1"
+    second_model: str = ""  # another LLM on the same server that must agree; empty = off
     window_chars: int = Field(default=600, ge=100)  # premise window; short premises suit NLI
     batch_size: int = Field(default=16, ge=1)
     max_length: int = Field(default=512, ge=64)

@@ -24,6 +24,18 @@ relevance:                               # 2. the false answers
     why: Make the checker state the answer the clause gives before it judges.
     set: {verifier: {relevance_prompt: relevance-v2}}
 
+second:                                  # 2b. an independent judge from another maker must agree
+  # goal safety: it can only withhold answers, so it wins if it removes at least 2 risky answers for
+  # every right one it loses (rule set before the first run). Needs `ollama pull <model>` once.
+  second-llama:
+    why: The model that wrote the answer repeats its own mistake when it checks it.
+    goal: safety
+    set: {verifier: {second_model: "llama3.2:3b"}}
+  second-gemma:
+    why: Same check with a larger model from a third maker.
+    goal: safety
+    set: {verifier: {second_model: "gemma3:4b"}}
+
 rewrite:                                 # 3. questions in everyday wording
   rewrite-query:
     why: Also search in the wording a contract would use.

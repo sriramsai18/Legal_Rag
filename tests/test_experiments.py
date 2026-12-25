@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 from pathlib import Path
@@ -48,7 +49,7 @@ from tests.test_stage3 import TITLES, JsonLLM, KeywordVerifier, WordReranker, la
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPERIMENTS = ROOT / "config" / "experiments.yaml"
-GROUPS = ("clause", "relevance", "rewrite", "chunks")
+GROUPS = ("clause", "relevance", "second", "rewrite", "chunks")
 
 CLAUSE = (
     "9.1 Assignment. Subject to Section 4, either party may assign this Agreement to Acme Inc. or "
@@ -194,6 +195,60 @@ def test_promotions_change_settings_and_can_be_rolled_back(tmp_path: Path) -> No
     assert load_settings(tmp_path / "settings.v2.yaml") == before
     with pytest.raises(ConfigError, match="nothing"):
         rollback(path)
+
+
+@pytest.mark.parametrize(
+    ("base", "trial", "dev", "gate"),
+    [
+        ("RROOOOOON", "RWWWWWWWN", "WIN on dev for safety", "PASS"),
+        ("RROON", "RWWWN", "PROMISING", "PASS"),
+        ("RROON", "WWWWN", "TRADE-OFF", "FAIL: too few risky"),
+        ("RON", "RON", "NO GAIN", "FAIL: too few risky"),
+        ("ROON", "RWWF", "REJECT: more false", "FAIL: more false"),
+    ],
+)
+def test_safety_goal_accepts_a_fair_price(base: str, trial: str, dev: str, gate: str) -> None:
+    a, b = runs(base, trial)
+    assert compare(a, b, "safety").verdict.startswith(dev)
+    assert gate_verdict(score(a), score(b), "safety").startswith(gate)
+    if dev.startswith(("WIN", "PROMISING")):
+        assert compare(a, b).verdict.startswith("TRADE-OFF")  # other trials keep the old rule
+
+
+def test_second_check_does_not_change_the_keys_of_earlier_runs() -> None:
+    settings = Settings.model_validate(load_settings(ROOT / "config" / "settings.v2.yaml"))
+    with_second = settings.model_copy(deep=True)
+    with_second.verifier.second_model = "other"
+    assert trial_key(settings, "g", "c", None) != trial_key(with_second, "g", "c", None)
+    rows = [json.loads(x) for x in (ROOT / "reports/experiments/ledger.jsonl").read_text(
+        encoding="utf-8").splitlines()]  # fmt: skip
+    win = next(r for r in rows if r["trial"] == "complete-quotes" and r["verdict"][:3] == "WIN")
+    settings.answer = AnswerConfig(complete_quotes=True)
+    corpus = json.loads((ROOT / "reports/verified-dev-v2.json").read_text(encoding="utf-8"))
+    version = corpus["meta"]["corpus_version"]
+    assert trial_key(settings, win["golden"], version, None) == win["key"]
+
+
+def test_both_judges_must_agree(mini_corpus: MiniCorpus) -> None:
+    text = next(c.text for c in mini_corpus.chunks if "Texas" in c.text and "govern" in c.text)
+    quote = next(s for s in text.replace("\n", " ").split(". ") if "State of Texas" in s).strip()
+    writer = JsonLLM(lambda _u: [(quote, r"State\s+of\s+Texas")])
+    question = "Which law governs this agreement?"
+    config = VerifierConfig(second_model="judge")
+    base = Stage3(WordReranker(), KeywordVerifier(), RerankConfig(), config)
+
+    def run(stage3: Stage3) -> Any:
+        return answer_verified(
+            question, ["contract_texas"], mini_corpus.retriever, writer, TITLES, stage3, 3
+        )
+
+    for agrees in (True, False):
+        reply = {"question_topic": "a", "clause_topic": "b", "answers_question": agrees}
+        result = run(dataclasses.replace(base, second=Reply(json.dumps(reply))))
+        assert result.statements[0].second_check is agrees
+        assert (result.abstain_reason is None) is agrees
+    with pytest.raises(ConfigError, match="client is missing"):  # never silently skipped
+        run(base)
 
 
 def test_a_cut_condition_is_risky_not_right() -> None:

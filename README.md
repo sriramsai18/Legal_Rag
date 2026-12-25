@@ -247,6 +247,13 @@ dev, not for significance, because the split is small. A repeat only prints the 
 report shows counts, not question ids, so nobody tunes on them. `legalrag promote` accepts only a
 recorded pass and adds an entry to `config/promoted.yaml`; `legalrag rollback` removes the newest one.
 
+**Second check.** `verifier.second_model` names another LLM on the same server. It judges only the
+statements the first check accepted, and both must agree (off by default, still being measured). The
+first judge is the model that wrote the answer, and a new prompt for it (`relevance-v2`) raised false
+answers on dev from 1/48 to 7/48. Such a check can only withhold answers, so it is a *safety* trial: it
+must remove at least 2 risky answers for every right answer it loses, on dev with p < 0.05 and then on
+gate.
+
 **Cut-off conditions.** A word-for-word quote can still mislead if it stops before "provided that" or
 skips "except for". In the first v2 dev run this affected 10 of the 59 delivered statements, which
 citation accuracy did not show. `verify/quotes.py` now detects it (inside the cited chunk only), and the

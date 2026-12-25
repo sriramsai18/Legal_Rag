@@ -83,7 +83,8 @@ def _caveats(report: dict[str, Any]) -> list[str]:
             notes.append(
                 f"`verified` uses `{s3['reranker']}`, `{s3['verifier']}` (minimum entailment "
                 f"{s3['verify']['min_entailment']}), prompt `{s3['prompt_version']}` and relevance check "
-                f"`{s3.get('relevance_prompt_version') or 'off'}`. "
+                f"`{s3.get('relevance_prompt_version') or 'off'}`, second model "
+                f"`{s3.get('second_model') or 'off'}`. "
                 "Entailment means the cited text supports the statement, not that the answer is "
                 "complete or legally right."
             )

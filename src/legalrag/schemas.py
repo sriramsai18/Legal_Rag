@@ -116,4 +116,5 @@ class CheckedStatement(BaseModel):
     relevance: float | None = None  # reranker score, informational only
     answers_question: bool | None = None  # relevance check; None = not asked
     clause_topic: str | None = None
+    second_check: bool | None = None  # the independent model's verdict; None = not asked
     kept: bool = False
