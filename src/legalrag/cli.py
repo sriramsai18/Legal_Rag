@@ -5,12 +5,19 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from collections import Counter
 from pathlib import Path
 
 import httpx
 import yaml
 
+from legalrag.cache.semantic import (
+    SemanticCache,
+    clear_cache,
+    closest_pairs,
+    make_fingerprint,
+)
 from legalrag.config import Settings, load_settings
 from legalrag.doctor import run_doctor
 from legalrag.errors import LegalRagError
@@ -19,8 +26,10 @@ from legalrag.eval.golden import Split, golden_hash, load_golden, save_golden, v
 from legalrag.eval.judge import Judge
 from legalrag.eval.report import write_report
 from legalrag.eval.runner import ALL_ARMS, STAGE3_ARMS, RunOptions, run_eval
-from legalrag.generation.answer import answer_question
+from legalrag.generation.answer import AnswerResult, answer_question
 from legalrag.generation.llm_client import OpenAICompatibleClient
+from legalrag.generation.prompts import PROMPT_VERSION
+from legalrag.generation.structured import STRUCTURED_PROMPT_VERSION
 from legalrag.generation.verified import Stage3, answer_verified
 from legalrag.ingest.align_cuad import chunk_hits_gold, load_cuad
 from legalrag.ingest.download_cuad import (
@@ -40,6 +49,7 @@ from legalrag.retrieval.index import META_FILE, IndexMeta
 from legalrag.retrieval.rerank import CrossEncoderReranker
 from legalrag.schemas import RetrievalMode
 from legalrag.verify.nli import NLIVerifier
+from legalrag.verify.relevance import RELEVANCE_PROMPT_VERSION
 
 
 def _settings(args: argparse.Namespace) -> Settings:
@@ -176,15 +186,73 @@ def cmd_search(args: argparse.Namespace) -> int:
     return 0
 
 
+def _answer_cache(
+    args: argparse.Namespace, settings: Settings, embedder: Embedder
+) -> SemanticCache:
+    """Everything that can change an answer goes into the fingerprint."""
+    meta = IndexMeta.model_validate_json(
+        (settings.index_dir / META_FILE).read_text(encoding="utf-8")
+    )
+    fingerprint = make_fingerprint(
+        {
+            "corpus": meta.corpus_version,
+            "chunks": meta.chunk_count,
+            "embedding": embedder.name,
+            "pipeline": args.pipeline,
+            "mode": args.mode,
+            "top_k": args.top_k or settings.retrieval.top_k,
+            "retrieval": settings.retrieval.model_dump(),
+            "rerank": settings.rerank.model_dump(),
+            "verifier": settings.verifier.model_dump(),
+            "llm": settings.llm.model_dump(),
+            "prompts": [PROMPT_VERSION, STRUCTURED_PROMPT_VERSION, RELEVANCE_PROMPT_VERSION],
+        }
+    )
+    return SemanticCache(settings.answer_cache_path, embedder, fingerprint, settings.cache)
+
+
+def cmd_cache_clear(args: argparse.Namespace) -> int:
+    print(f"removed {clear_cache(_settings(args).answer_cache_path)} cached answer(s)")
+    return 0
+
+
+def cmd_cache_check(args: argparse.Namespace) -> int:
+    """False-hit risk: how close do *different* dev questions come to the cache threshold?"""
+    settings = _settings(args)
+    golden = load_golden(settings.eval.golden_path)
+    pairs = closest_pairs([q.question for q in golden.for_split("dev")], _embedder(settings))
+    threshold = settings.cache.min_similarity
+    risky = [p for p in pairs if p[1] and p[0] >= threshold]
+    print(f"threshold {threshold}; {len(pairs)} pairs of different dev questions")
+    print(f"pairs that would wrongly share an answer: {len(risky)}")
+    print("closest pairs:")
+    for similarity, ok, a, b in pairs[: args.show]:
+        note = "" if ok else "  (blocked: numbers or negation differ)"
+        print(f"  {similarity:.3f}{note}\n      {a}\n      {b}")
+    return 1 if risky else 0
+
+
 def cmd_ask(args: argparse.Namespace) -> int:
     settings = _settings(args)
-    retriever = load_retriever(settings, _embedder(settings))
+    if args.pipeline == "verified" and args.mode != "hybrid":
+        print("error: --mode only applies to --pipeline baseline", file=sys.stderr)
+        return 2
+    embedder = _embedder(settings)
+    retriever = load_retriever(settings, embedder)
+    cache = _answer_cache(args, settings, embedder) if args.cache else None
+    if cache is not None:
+        started = time.perf_counter()
+        hit = cache.lookup(args.question, args.doc_id or [])
+        if hit is not None:
+            elapsed = (time.perf_counter() - started) * 1000.0
+            hit.result.cached_from = hit.question
+            if not args.json:
+                print(f"cache: {hit.kind} hit, similarity {hit.similarity:.3f}, {elapsed:.0f} ms")
+                print(f"  originally asked: {hit.question}")
+            return _print_answer(hit.result, args.json)
     titles = {e.doc_id: e.title for e in read_manifest(settings.manifest_path)}
     llm = OpenAICompatibleClient(settings.llm)
     if args.pipeline == "verified":
-        if args.mode != "hybrid":
-            print("error: --mode only applies to --pipeline baseline", file=sys.stderr)
-            return 2
         result = answer_verified(
             args.question,
             args.doc_id or [],
@@ -204,7 +272,15 @@ def cmd_ask(args: argparse.Namespace) -> int:
             RetrievalMode(args.mode),
             args.top_k,
         )
-    if args.json:
+    if cache is not None:
+        stored = cache.store(args.question, args.doc_id or [], result)
+        if not args.json:
+            print(f"cache: miss, {'stored' if stored else 'not stored (nothing was delivered)'}")
+    return _print_answer(result, args.json)
+
+
+def _print_answer(result: AnswerResult, as_json: bool) -> int:
+    if as_json:
         print(result.model_dump_json(indent=2))
         return 0
     print(f"status: {result.status} | model: {result.model} | prompt: {result.prompt_version}")
@@ -227,7 +303,10 @@ def cmd_ask(args: argparse.Namespace) -> int:
         print(f"raw model output: {resolved.raw_output}")
     for s in result.statements:
         verdict = "kept" if s.kept else "dropped"
-        print(f"  [{verdict}] support={s.support} relevance={s.relevance} | {s.text}")
+        print(
+            f"  [{verdict}] support={s.support} answers_question={s.answers_question} "
+            f"({s.clause_topic}) | {s.text}"
+        )
     return 0
 
 
@@ -439,9 +518,20 @@ def build_parser() -> argparse.ArgumentParser:
                 "--pipeline",
                 choices=["baseline", "verified"],
                 default="baseline",
-                help="verified = Stage 3: rerank, structured output, NLI check",
+                help="verified = Stage 3: rerank, structured output, NLI and relevance checks",
+            )
+            p.add_argument(
+                "--cache", action="store_true", help="reuse and store answers (semantic cache)"
             )
         p.set_defaults(func=func)
+
+    p = sub.add_parser(
+        "cache-check", parents=[common], help="measure the semantic cache's false-hit risk"
+    )
+    p.add_argument("--show", type=int, default=8, help="how many of the closest pairs to print")
+    p.set_defaults(func=cmd_cache_check)
+    p = sub.add_parser("cache-clear", parents=[common], help="delete all cached answers")
+    p.set_defaults(func=cmd_cache_clear)
 
     p = sub.add_parser(
         "fetch-models", parents=[common], help="download the reranker and NLI verifier once"

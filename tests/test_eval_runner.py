@@ -356,7 +356,7 @@ def test_latency_percentiles_are_reported_for_generated_arms(mini_corpus: MiniCo
             summary["latency_ms"][key]["p50"] is not None and summary["latency_ms"][key]["n"] == 6
         )
     assert summary["latency_ms"]["total"]["p95"] >= summary["latency_ms"]["total"]["p50"]
-    assert "Stage 4" in summary["latency_ms"]["cache"]
+    assert "bypasses" in summary["latency_ms"]["cache"]
 
 
 def test_report_files_and_markdown_content(mini_corpus: MiniCorpus, tmp_path: Path) -> None:
@@ -373,7 +373,7 @@ def test_report_files_and_markdown_content(mini_corpus: MiniCorpus, tmp_path: Pa
         "**not run** (no judge model configured)",
         "Cases to read: hybrid",
         "answered a question that should be refused",
-        "Stage 4",
+        "bypasses the semantic cache",
     ):
         assert expected in markdown, expected
     assert render_markdown(report) == markdown

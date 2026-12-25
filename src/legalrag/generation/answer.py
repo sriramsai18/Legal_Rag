@@ -26,6 +26,7 @@ class AnswerResult(BaseModel):
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     statements: list[CheckedStatement] = Field(default_factory=list)  # Stage 3 only
+    cached_from: str | None = None  # the question originally answered, on a cache hit
     abstain_reason: str | None = None  # Stage 3 only: which gate stopped the answer
 
 

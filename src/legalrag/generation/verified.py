@@ -26,6 +26,7 @@ from legalrag.retrieval.hybrid import HybridRetriever
 from legalrag.retrieval.rerank import Reranker, retrieve_reranked
 from legalrag.schemas import CheckedStatement, ContextItem
 from legalrag.verify.nli import Verifier
+from legalrag.verify.relevance import check_relevance
 
 
 @dataclass(frozen=True)
@@ -36,10 +37,18 @@ class Stage3:
     verify: VerifierConfig
 
 
+def is_supported(statement: CheckedStatement, minimum: float) -> bool:
+    return max(statement.support.values(), default=0.0) >= minimum
+
+
 def check_statements(
-    question: str, statements: list[CheckedStatement], context: list[ContextItem], stage3: Stage3
+    question: str,
+    statements: list[CheckedStatement],
+    context: list[ContextItem],
+    stage3: Stage3,
+    llm: StructuredClient,
 ) -> None:
-    """Fill ``support``, ``relevance`` and ``kept`` in place."""
+    """Fill in the verdicts in place. ``kept`` needs support and, if enabled, relevance."""
     text_of = {c.short_id: c.retrieved.chunk.text for c in context}
     keys = [(s, i) for s in statements for i in s.cited_ids]
     scores = stage3.verifier.entailment([(text_of[i], s.text) for s, i in keys])
@@ -48,7 +57,12 @@ def check_statements(
     relevance = stage3.reranker.score(question, [s.text for s in statements])
     for s, rel in zip(statements, relevance, strict=True):
         s.relevance = round(rel, 4)
-        s.kept = max(s.support.values()) >= stage3.verify.min_entailment
+        s.kept = is_supported(s, stage3.verify.min_entailment)
+        if s.kept and stage3.verify.check_relevance:
+            verdict = check_relevance(llm, question, s.text)
+            s.answers_question = verdict.answers_question
+            s.clause_topic = verdict.clause_topic
+            s.kept = verdict.answers_question
 
 
 def render_statements(
@@ -110,17 +124,19 @@ def answer_verified(
         ]
 
     started = time.perf_counter()
-    check_statements(question, statements, context, stage3)
+    check_statements(question, statements, context, stage3, llm)
     latency["verify"] = (time.perf_counter() - started) * 1000.0
 
     kept = [s for s in statements if s.kept]
     reason: str | None = None
     if not statements:
         reason = "model_found_no_evidence"
+    elif not kept and any(is_supported(s, stage3.verify.min_entailment) for s in statements):
+        reason = "no_statement_answers_the_question"
     elif not kept:
         reason = "no_statement_passed_verification"
     elif {s.doc_id for s in kept} != set(docs):
-        reason = "a_contract_has_no_supported_statement"
+        reason = "a_contract_has_no_accepted_statement"
 
     if reason:
         resolved = resolve_citations(ABSTENTION_TEXT, context)

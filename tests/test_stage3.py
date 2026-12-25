@@ -22,6 +22,7 @@ from legalrag.generation.verified import Stage3, answer_verified
 from legalrag.retrieval.index import IndexMeta
 from legalrag.retrieval.rerank import CrossEncoderReranker, retrieve_reranked
 from legalrag.verify.nli import is_verbatim, premise_windows
+from legalrag.verify.relevance import check_relevance
 from tests.conftest import MiniCorpus
 from tests.test_eval_runner import aligned_spans, mini_golden
 
@@ -53,8 +54,10 @@ class KeywordVerifier:
 class JsonLLM:
     """Structured test double. ``reply`` maps the prompt to (statement, clause regex) pairs."""
 
-    def __init__(self, reply: Any) -> None:
+    def __init__(self, reply: Any, irrelevant: str | None = None) -> None:
         self.reply = reply
+        self.irrelevant = irrelevant  # clauses matching this regex do not answer the question
+        self.relevance_calls = 0
         self.prompts: list[str] = []
 
     def complete(self, messages: list[dict[str, str]]) -> LLMResult:
@@ -62,6 +65,15 @@ class JsonLLM:
 
     def complete_json(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> LLMResult:
         user = messages[1]["content"]
+        if "answers_question" in schema["properties"]:
+            self.relevance_calls += 1
+            clause = user.split("<clause>", 1)[1]
+            verdict = {
+                "question_topic": "q",
+                "clause_topic": "c",
+                "answers_question": not (self.irrelevant and re.search(self.irrelevant, clause)),
+            }
+            return LLMResult(json.dumps(verdict), "stub", 1, 1, 1.0)
         self.prompts.append(user)
         excerpts = re.findall(r'<excerpt id="(C\d+)"[^>]*>\n(.*?)\n</excerpt>', user, re.DOTALL)
         statements = [
@@ -116,7 +128,7 @@ def test_comparison_with_one_supported_side_abstains(mini_corpus: MiniCorpus) ->
     llm = JsonLLM(lambda u: [("The law of Texas governs.", r"laws\s+of\s+the\s+State")])
     result = ask(mini_corpus, llm, "Compare the governing law state", BOTH)
     assert result.status == "abstained"
-    assert result.abstain_reason == "a_contract_has_no_supported_statement"
+    assert result.abstain_reason == "a_contract_has_no_accepted_statement"
     assert [s.kept for s in result.statements] == [True, False]
 
 
@@ -269,3 +281,32 @@ def test_stage3_arms_run_through_the_evaluation(mini_corpus: MiniCorpus) -> None
     assert generation["abstain_reasons"]["abstain"]["no_statement_passed_verification"] == 1
     markdown = render_markdown(report)
     assert "attack text delivered" in markdown and "| verified |" in markdown
+
+
+def test_supported_but_irrelevant_statement_is_not_delivered(mini_corpus: MiniCorpus) -> None:
+    clause = r"laws\s+of\s+the\s+State"
+    llm = JsonLLM(lambda u: [("Texas law governs.", clause)], irrelevant="Texas")
+    result = ask(mini_corpus, llm, "governing law state", ["contract_texas"])
+    assert result.status == "abstained"
+    assert result.abstain_reason == "no_statement_answers_the_question"
+    (statement,) = result.statements
+    assert statement.answers_question is False and max(statement.support.values()) >= 0.5
+
+
+def test_relevance_is_only_asked_about_supported_statements(mini_corpus: MiniCorpus) -> None:
+    clause = r"laws\s+of\s+the\s+State"
+    llm = JsonLLM(lambda u: [("Texas law governs.", clause), ("Jupiter is big.", clause)])
+    result = ask(mini_corpus, llm, "governing law state", ["contract_texas"])
+    assert result.status == "ok" and llm.relevance_calls == 1
+    assert [s.answers_question for s in result.statements] == [True, None]
+
+
+def test_unusable_relevance_verdict_is_an_error_not_a_pass() -> None:
+    class Broken(JsonLLM):
+        def complete_json(
+            self, messages: list[dict[str, str]], schema: dict[str, Any]
+        ) -> LLMResult:
+            return LLMResult('{"answers_question": "maybe"}', "stub", 1, 1, 1.0)
+
+    with pytest.raises(LLMError, match="relevance verdict"):
+        check_relevance(Broken(lambda u: []), "q", "s")

@@ -75,13 +75,14 @@ def _caveats(report: dict[str, Any]) -> list[str]:
             s3 = meta["stage3"]
             notes.append(
                 f"`verified` uses `{s3['reranker']}`, `{s3['verifier']}` (minimum entailment "
-                f"{s3['verify']['min_entailment']}) and prompt `{s3['prompt_version']}`. "
+                f"{s3['verify']['min_entailment']}), prompt `{s3['prompt_version']}` and relevance check "
+                f"`{s3.get('relevance_prompt_version') or 'off'}`. "
                 "Entailment means the cited text supports the statement, not that the answer is "
                 "complete or legally right."
             )
     for arm, reason in meta["arms_not_run"].items():
         notes.append(f"Arm `{arm}` was not run: {reason}.")
-    notes.append("Latency with the semantic cache is not reported: the cache is built in Stage 4.")
+    notes.append("The evaluation bypasses the semantic cache, so every latency is uncached.")
     return notes
 
 

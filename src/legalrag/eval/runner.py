@@ -44,6 +44,7 @@ from legalrag.retrieval.hybrid import HybridRetriever
 from legalrag.retrieval.index import IndexMeta
 from legalrag.retrieval.rerank import retrieve_reranked
 from legalrag.schemas import CheckedStatement, RetrievalMode, RetrievedChunk
+from legalrag.verify.relevance import RELEVANCE_PROMPT_VERSION
 
 ARM_MODES = {
     "dense": RetrievalMode.DENSE,
@@ -455,7 +456,7 @@ def summarize(records: Sequence[QuestionRecord]) -> dict[str, Any]:
             if r.generate_ms is not None
         ]
     )
-    summary["latency_ms"]["cache"] = "not applicable: the semantic cache is built in Stage 4"
+    summary["latency_ms"]["cache"] = "not used: the evaluation always bypasses the semantic cache"
     return summary
 
 
@@ -546,6 +547,9 @@ def run_eval(
                 "reranker": stage3.reranker.name,
                 "verifier": stage3.verifier.name,
                 "prompt_version": STRUCTURED_PROMPT_VERSION,
+                "relevance_prompt_version": RELEVANCE_PROMPT_VERSION
+                if stage3.verify.check_relevance
+                else None,
                 "rerank": stage3.rerank.model_dump(),
                 "verify": stage3.verify.model_dump(),
             },

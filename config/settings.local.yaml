@@ -37,8 +37,12 @@ rerank:                                # Stage 3; fetch once with .\tasks.ps1 fe
 verifier:                              # Stage 3
   model_name: cross-encoder/nli-deberta-v3-small
   min_entailment: 0.5
+  check_relevance: true                # asks llm.model whether each supported clause answers the question
   device: auto
   offline: true
+
+cache:                                 # Stage 4, used by `ask --cache`
+  min_similarity: 0.95                 # check with .\tasks.ps1 cache-check before lowering
 
 llm:                                   # a local OpenAI-compatible server
   base_url: http://localhost:11434/v1  # Ollama. LM Studio's default is http://localhost:1234/v1

@@ -7,7 +7,9 @@ Windows task runner (replaces the Makefile).   Usage:  .\tasks.ps1 <task> [optio
   download [-Zip C:\path\CUAD_v1.zip]   get CUAD annotations + PDFs (the zip works offline)
   ingest                          PDFs -> canonical text -> chunks -> indexes
   sample-check                    gold-span check on examples\sample_questions.yaml
-  ask -DocId <id[,id2]> -Question "..." [-Verified]   cited answer (-Verified = Stage 3 pipeline)
+  ask -DocId <id[,id2]> -Question "..." [-Verified] [-Cache]   cited answer (-Verified = Stage 3 pipeline)
+  cache-check                     would different questions ever share a cached answer? (no LLM)
+  cache-clear                     delete all cached answers
   golden-validate                 check the frozen golden question set
   eval-retrieval                  fast, no LLM: retrieval metrics for dense / bm25 / hybrid (dev split)
   eval-baseline [-JudgeModel m]   hybrid end to end (+ faithfulness / relevancy if a judge model is given)
@@ -28,6 +30,7 @@ param(
     [int]$Limit = 0,
     [switch]$Final,
     [switch]$Verified,
+    [switch]$Cache,
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest
 )
 $ErrorActionPreference = "Stop"
@@ -66,8 +69,11 @@ switch ($Task) {
         $a = @("run", "legalrag", "ask")
         foreach ($d in ($DocId -split "[,\s]+" | Where-Object { $_ })) { $a += @("--doc-id", $d) }  # a,b arrives as "a b"
         if ($Verified) { $a += @("--pipeline", "verified") }
+        if ($Cache) { $a += "--cache" }
         Invoke-Native "uv" ($a + @($Question) + $Rest)
     }
+    "cache-check"  { Invoke-Native "uv" (@("run", "legalrag", "cache-check") + $Rest) }
+    "cache-clear"  { Invoke-Native "uv" @("run", "legalrag", "cache-clear") }
     "golden-validate" { Invoke-Native "uv" @("run", "legalrag", "golden", "validate") }
     { $_ -in "eval-retrieval", "eval-baseline", "eval-ablation", "eval-verified", "eval-stage3" } {
         $a = @("run", "legalrag", "eval", "--split", $Split)

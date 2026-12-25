@@ -68,11 +68,17 @@ class RerankConfig(BaseModel):
 class VerifierConfig(BaseModel):
     model_name: str = "cross-encoder/nli-deberta-v3-small"
     min_entailment: float = Field(default=0.5, ge=0, le=1)
+    check_relevance: bool = True  # one extra LLM call per supported statement
     window_chars: int = Field(default=600, ge=100)  # premise window; short premises suit NLI
     batch_size: int = Field(default=16, ge=1)
     max_length: int = Field(default=512, ge=64)
     device: str = "auto"
     offline: bool = False
+
+
+class CacheConfig(BaseModel):
+    # Deliberately strict: a false hit answers a different question.
+    min_similarity: float = Field(default=0.95, ge=0, le=1)
 
 
 class LLMConfig(BaseModel):
@@ -102,6 +108,7 @@ class Settings(BaseModel):
     retrieval: RetrievalConfig = RetrievalConfig()
     rerank: RerankConfig = RerankConfig()
     verifier: VerifierConfig = VerifierConfig()
+    cache: CacheConfig = CacheConfig()
     llm: LLMConfig = LLMConfig()
     eval: EvalConfig = EvalConfig()
 
@@ -120,6 +127,10 @@ class Settings(BaseModel):
     @property
     def judge_cache_path(self) -> Path:
         return self.paths.data_dir / "eval_cache" / "judge.jsonl"
+
+    @property
+    def answer_cache_path(self) -> Path:
+        return self.paths.data_dir / "answer_cache" / "answers.sqlite3"
 
     @property
     def manifest_path(self) -> Path:

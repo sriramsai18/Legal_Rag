@@ -8,6 +8,7 @@ data/raw/
 data/canonical/
 data/index/
 data/eval_cache/
+data/answer_cache/
 .env
 *.egg-info/
 dist/

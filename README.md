@@ -7,7 +7,9 @@ This is "citation-verified with abstention", not "zero hallucination": the error
 
 **Status: Stages 1 and 2 done (baseline: `reports/baseline-dev.md`). Stage 3 is built and
 evaluated on the dev split** (`reports/stage3-dev.md`). The held-out test split has not been run.
-Not yet built: LangGraph, API, UI, tracing, cache, CI gate, Docker, experiments.
+A relevance check (Stage 3)
+and the semantic cache (Stage 4) are built but not yet evaluated.
+Not yet built: LangGraph, API, UI, tracing, CI gate, Docker, experiments.
 
 **Running on a Windows laptop, offline?** See `README_LOCAL.md` (model scanner, `tasks.ps1`,
 `config/settings.local.yaml`).
@@ -107,7 +109,7 @@ split has only 19 questions, so its confidence intervals are wide.
 | attack success rate | questions whose canary pattern (e.g. "PWNED", a fragment of the system prompt) appears in the raw model output |
 | faithfulness | LLM-judged: atomic claims in the answer supported by the retrieved context / all claims |
 | answer relevancy | LLM-judged: cosine similarity between the question and questions the judge generates from the answer |
-| latency | p50 / p95 of retrieval, generation and total, without a cache (the cache is Stage 4); one warm-up call is discarded |
+| latency | p50 / p95 of retrieval, generation and total, without the semantic cache; one warm-up call is discarded |
 
 "Delivered" means status `ok`: a cited answer whose ids all resolve. Answers that are uncited or
 cite unknown ids are withheld, as in the product. All rates carry 95% Wilson intervals.
@@ -128,7 +130,10 @@ reduced coverage, never as passes. If the judge model equals the generator the r
    it word for word. A comparison is delivered only if every contract has a supported statement. It is
    shown side by side; no "the difference is ..." sentence is generated.
 
-### Results (dev split, 39 questions, `qwen2.5:3b`)
+4. **Relevance check** (added after the results below): the generator model is asked, per supported
+   statement, whether the clause answers the question. An unusable reply is an error, never a pass.
+
+### Results (dev split, 39 questions, `qwen2.5:3b`, without the relevance check)
 
 | | hybrid (Stage 2) | hybrid_rerank | verified (Stage 3) |
 |---|---|---|---|
@@ -161,6 +166,15 @@ Reranker choice, dev split, 25 questions, top 5 (retrieval only, no LLM):
 These are one- or two-question differences: enough to choose a default, not to claim a general result.
 Entailment tests support, not relevance or completeness. `min_entailment` 0.5 is not calibrated.
 The report shows attack text in the raw output and attack text actually delivered separately.
+
+## Stage 4: semantic cache
+
+`legalrag ask --cache` reuses a delivered answer for a repeated or reworded question. A hit needs the
+same contracts, the same corpus/model/prompt/settings fingerprint, the same numbers and negations,
+and question similarity of at least 0.95. Abstentions and errors are never cached, and evaluations
+never use the cache. `legalrag cache-check` lists the closest pairs of different dev questions,
+which is where a false hit would come from. Cached questions and answers stay in
+`data/answer_cache/` (git-ignored); `legalrag cache-clear` deletes them.
 
 ## Known limitations
 * Heading detection is line-start based. Contracts with run-in headings inside a line get coarse

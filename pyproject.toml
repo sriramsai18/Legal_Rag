@@ -53,6 +53,7 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 # Prompt text and test fixtures are long prose lines.
 "src/legalrag/generation/prompts.py" = ["E501"]
 "src/legalrag/generation/structured.py" = ["E501"]
+"src/legalrag/verify/relevance.py" = ["E501"]
 "src/legalrag/eval/build_golden.py" = ["E501"]
 "src/legalrag/eval/report.py" = ["E501"]
 "src/legalrag/cli.py" = ["E501"]
