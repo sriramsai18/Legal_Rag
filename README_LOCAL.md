@@ -1,7 +1,7 @@
 # Running on your laptop (Windows, offline)
 
 Written for: i7-13620H, 16 GB RAM, RTX 4050 6 GB, Windows 64-bit, ~36 GB free disk.
-Stages 1 and 2 have been run on this machine; the Stage 3 evaluation is still to be completed.
+Stages 1 to 3 have been run on this machine.
 
 ## Step 0: see which models you already downloaded (no install needed)
 

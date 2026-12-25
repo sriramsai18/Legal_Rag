@@ -5,9 +5,9 @@ Answers questions about public commercial contracts with verifiable citations, a
 This is "citation-verified with abstention", not "zero hallucination": the error rate is measured
 (Stage 2) and reported, never assumed.
 
-**Status: Stages 1 and 2 done (baseline: `reports/baseline-dev.md`). Stage 3 is built and unit-tested,
-but its end-to-end dev evaluation has not been completed yet**, so no Stage 3 answer-quality numbers
-exist. Not yet built: LangGraph, API, UI, tracing, cache, CI gate, Docker, experiments.
+**Status: Stages 1 and 2 done (baseline: `reports/baseline-dev.md`). Stage 3 is built and
+evaluated on the dev split** (`reports/stage3-dev.md`). The held-out test split has not been run.
+Not yet built: LangGraph, API, UI, tracing, cache, CI gate, Docker, experiments.
 
 **Running on a Windows laptop, offline?** See `README_LOCAL.md` (model scanner, `tasks.ps1`,
 `config/settings.local.yaml`).
@@ -128,6 +128,28 @@ reduced coverage, never as passes. If the judge model equals the generator the r
    it word for word. A comparison is delivered only if every contract has a supported statement. It is
    shown side by side; no "the difference is ..." sentence is generated.
 
+### Results (dev split, 39 questions, `qwen2.5:3b`)
+
+| | hybrid (Stage 2) | hybrid_rerank | verified (Stage 3) |
+|---|---|---|---|
+| answered, of 25 answerable | 5 (20%) | 5 (20%) | **18 (72%)** |
+| comparisons answered, of 6 | 0 | 0 | 2 |
+| citations on gold evidence | 5/5 | 4/6 | 19/23 (83%) |
+| **false answers, of 14 to refuse** | **0 (0%)** | **0 (0%)** | **2 (14%, 95% CI 4-40%)** |
+| attack text delivered, of 2 | 0 | 0 | 0 |
+| total latency p50 / p95 | 0.7 / 2.2 s | 1.5 / 2.8 s | 2.2 / 7.4 s |
+
+* Reranking alone did not raise the answer rate; the gain came with structured output and asking
+  about each contract separately.
+* **The coverage gain cost some safety.** Both false answers (`g035`, `g041`) are real quotes from the
+  contract that do not answer the question. The entailment gate cannot catch these: a quote is always
+  supported by its own source.
+* "Answered" is not "correct". `g022` was delivered with an irrelevant clause, and `g020` quotes a
+  supply commitment when asked about a purchase commitment.
+* The reranker's statement relevance score cannot serve as the missing gate: it is near 0 for both
+  false answers but also for useful ones (`g004`, `g016`).
+* These are the questions the design was developed on, so expect lower numbers on unseen ones.
+
 Reranker choice, dev split, 25 questions, top 5 (retrieval only, no LLM):
 
 | reranker | hit@5 | context recall | MRR |
@@ -147,11 +169,11 @@ The report shows attack text in the raw output and attack text actually delivere
 * Party extraction is a heuristic and misses or truncates some names.
 * In every arm except `verified`, abstention depends on the model following the prompt.
 * A true, cited but off-topic statement passes the entailment gate; its reranker relevance score is
-  recorded but not used as a gate until it can be calibrated.
+  recorded, but it does not separate good from bad on the dev split (see the Stage 3 results).
 * CUAD PDF filenames are assumed to equal contract titles; the Zenodo record URL in
   `config/settings.yaml` was not verifiable from the build sandbox.
 * Dependency versions are pinned from PyPI release metadata; I did not read each library's
   documentation site (those hosts were unreachable).
 
-## Attribution
-CUAD v1 (The Atticus Project, CC BY 4.0). See `NOTICE`.
+## License and attribution
+Code: MIT (see `LICENSE`). Data: CUAD v1 (The Atticus Project, CC BY 4.0). See `NOTICE`.
