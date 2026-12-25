@@ -167,11 +167,29 @@ def _read_yaml(path: Path) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ConfigError(f"settings file is not a mapping: {path}")
     parent = raw.pop("extends", None)
-    if parent is None:
-        return raw
-    if (path.parent / str(parent)).resolve() == path.resolve():
-        raise ConfigError(f"{path} extends itself")
-    return merge_settings(_read_yaml(path.parent / str(parent)), raw)
+    promotions = raw.pop("promotions", None)
+    settings: dict[str, Any] = raw
+    if parent is not None:
+        if (path.parent / str(parent)).resolve() == path.resolve():
+            raise ConfigError(f"{path} extends itself")
+        settings = merge_settings(_read_yaml(path.parent / str(parent)), settings)
+    if promotions is not None:
+        for entry in read_promotions(path.parent / str(promotions)):
+            settings = merge_settings(settings, entry["set"])
+    return settings
+
+
+def read_promotions(path: Path) -> list[dict[str, Any]]:
+    """Settings that won on dev and passed the gate split, oldest first (config/promoted.yaml)."""
+    if not path.is_file():
+        raise ConfigError(f"promotions file not found: {path}")
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    entries = raw.get("promoted") if isinstance(raw, dict) else None
+    if not isinstance(entries, list) or not all(
+        isinstance(e, dict) and "name" in e and isinstance(e.get("set"), dict) for e in entries
+    ):
+        raise ConfigError(f"{path} needs a list 'promoted' of entries with 'name' and 'set'")
+    return entries
 
 
 def load_settings(path: Path | None = None) -> Settings:

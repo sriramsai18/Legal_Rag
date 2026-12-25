@@ -1,6 +1,10 @@
 # Settings for running everything on your own machine, offline.
 # tasks.ps1 uses this file automatically (via LEGALRAG_CONFIG).
 
+# Settings that passed the gate split; they override the values below. Managed by
+# `.\tasks.ps1 promote` and `.\tasks.ps1 rollback`.
+promotions: promoted.yaml
+
 paths:
   data_dir: data
 

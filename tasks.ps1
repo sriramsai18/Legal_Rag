@@ -19,6 +19,9 @@ Windows task runner (replaces the Makefile).   Usage:  .\tasks.ps1 <task> [optio
   eval-ablation [-JudgeModel m]   dense vs bm25 vs hybrid, each end to end (slow)
   experiment -V2 -Group clause    compare settings on dev; groups: clause, relevance, rewrite, chunks
       -Only <trial> runs one trial; stop with Ctrl+C at any time, a re-run continues
+  gate -V2 -Group clause -Only <trial>      run a dev winner ONCE on the gate split
+  promote -V2 -Group clause -Only <trial>   make a trial that passed the gate the default
+  rollback                        undo the newest promotion
       add -Limit 5 to try 5 questions first; -Final -Split test only for the one final test run
       add -V2 to download, ingest, golden-validate, ask, cache-* or eval-* for the 100-contract set
   test | lint | check             pytest | ruff | ruff + mypy + pytest
@@ -109,6 +112,11 @@ switch ($Task) {
         if ($Limit -gt 0) { $a += @("--limit", $Limit) }
         Invoke-Native "uv" ($a + $Rest)
     }
+    { $_ -in "gate", "promote" } {
+        if (-not $Group -or -not $Only) { Write-Error "usage: .\tasks.ps1 $Task -V2 -Group clause -Only <trial>" }
+        Invoke-Native "uv" @("run", "legalrag", $Task, $Group, $Only)
+    }
+    "rollback"     { Invoke-Native "uv" @("run", "legalrag", "rollback") }
     "test"         { Invoke-Native "uv" @("run", "pytest") }
     "lint"         { Invoke-Native "uv" @("run", "ruff", "check", "."); Invoke-Native "uv" @("run", "ruff", "format", "--check", ".") }
     "check"        {

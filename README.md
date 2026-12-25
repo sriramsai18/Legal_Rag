@@ -11,7 +11,8 @@ The relevance check is evaluated on dev too, and so is the full pipeline on gold
 (`reports/verified-dev-v2.md`), where it does clearly worse than on v1. The semantic cache (Stage 4)
 passed its false-hit check. The v2 gate and test splits have not been run.
 The Stage 5 experiment runner is built and five trials have run on golden set v2 revision 1; none
-passed (`reports/experiments/clause.md`). There is no promotion gate yet.
+passed (`reports/experiments/clause.md`). On revision 2 `complete-quotes`
+won on dev (35/83 right against 29/83, 16 risky answers against 22); its gate run is still to come.
 Not yet built: LangGraph, API, UI, tracing, CI gate, Docker.
 
 **Running on a Windows laptop, offline?** See `README_LOCAL.md` (model scanner, `tasks.ps1`,
@@ -235,6 +236,13 @@ a CUAD-labelled clause and no condition was cut off. Every other delivered answe
 is rejected if it shows more false or risky answers, however many right answers it gains. Outcomes are
 paired per question and tested with the exact McNemar test. Every full trial, losers included, is
 logged in `reports/experiments/ledger.jsonl`. Nothing is promoted automatically.
+
+**Gate and rollback.** `legalrag gate` runs a dev winner once on the gate split. The rule was fixed in code
+before the first gate run: no more false answers, risky answers or LLM errors and no fewer right answers
+than the baseline, and strictly better on right or risky answers. It asks for the same direction as on
+dev, not for significance, because the split is small. A repeat only prints the recorded result, and the
+report shows counts, not question ids, so nobody tunes on them. `legalrag promote` accepts only a
+recorded pass and adds an entry to `config/promoted.yaml`; `legalrag rollback` removes the newest one.
 
 **Cut-off conditions.** A word-for-word quote can still mislead if it stops before "provided that" or
 skips "except for". In the first v2 dev run this affected 10 of the 59 delivered statements, which

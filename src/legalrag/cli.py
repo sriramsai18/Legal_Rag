@@ -19,9 +19,9 @@ from legalrag.cache.semantic import (
     closest_pairs,
     make_fingerprint,
 )
-from legalrag.config import Settings, load_settings
+from legalrag.config import Settings, load_settings, read_promotions
 from legalrag.doctor import run_doctor
-from legalrag.errors import LegalRagError
+from legalrag.errors import ConfigError, LegalRagError, LLMError
 from legalrag.eval.build_golden import build_golden, render_review
 from legalrag.eval.build_golden_v2 import (
     build_golden_v2,
@@ -31,13 +31,19 @@ from legalrag.eval.build_golden_v2 import (
 from legalrag.eval.experiments import (
     BASELINE,
     CachedLLM,
+    Trial,
     append_ledger,
     apply_trial,
     compare,
-    dev_only,
+    find_row,
+    gate_verdict,
     load_trials,
+    promote,
+    render_gate,
     render_group,
+    rollback,
     score,
+    split_only,
     trial_key,
 )
 from legalrag.eval.golden import Split, golden_hash, load_golden, save_golden, validate_golden
@@ -537,88 +543,117 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return 0
 
 
+class _TrialRunner:
+    """Runs one configuration on one split, or reuses the finished run with the same key."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        golden_path = settings.eval.golden_path
+        self.golden, self.digest = load_golden(golden_path), golden_hash(golden_path)
+        self.entries = read_manifest(settings.manifest_path)
+        problems = validate_golden(self.golden, {e.doc_id for e in self.entries})
+        if problems:
+            raise ConfigError("golden set is invalid:\n  " + "\n  ".join(problems))
+        self.corpus_version = IndexMeta.model_validate_json(
+            (settings.index_dir / META_FILE).read_text(encoding="utf-8")
+        ).corpus_version
+        self.titles = {e.doc_id: e.title for e in self.entries}
+        self.out_dir = settings.eval.reports_dir / "experiments"
+        self._llm: CachedLLM | None = None
+        self._embedder: Embedder | None = None
+
+    def key(self, config: Settings, split: Split = "dev", limit: int | None = None) -> str:
+        return trial_key(config, self.digest, self.corpus_version, limit, split)
+
+    def run(
+        self, name: str, config: Settings, split: Split = "dev", limit: int | None = None
+    ) -> dict[str, Any]:
+        key = self.key(config, split, limit)
+        raw_path = self.out_dir / "raw" / f"{key}.json"
+        if raw_path.exists():
+            print(f"{name}: already done, reusing {raw_path}")
+            saved = json.loads(raw_path.read_text(encoding="utf-8"))
+        else:
+            saved = self._run(name, config, split, limit, raw_path)
+        records = saved["report"]["splits"][split]["arms"]["verified"]["questions"]
+        return {
+            "name": name, "key": key, "records": records, "score": score(records),
+            "llm_s": saved["llm_ms"] / 1000 / max(1, len(records)),
+            "created": saved["report"]["meta"]["created_utc"],
+        }  # fmt: skip
+
+    def _run(
+        self, name: str, config: Settings, split: Split, limit: int | None, raw_path: Path
+    ) -> dict[str, Any]:
+        if self._llm is None or self._embedder is None:  # loaded only if something has to run
+            self._llm = CachedLLM(
+                OpenAICompatibleClient(self.settings.llm),
+                self.settings.llm.model_dump(mode="json"),
+                self.settings.paths.data_dir / "eval_cache" / "llm.jsonl",
+            )
+            self._embedder = _embedder(self.settings)
+        llm, embedder = self._llm, self._embedder
+        if not (config.index_dir / META_FILE).exists():
+            print(f"{name}: building its own index in {config.paths.data_dir} (slow on a CPU)")
+            ingest_corpus(
+                self.entries, config, embedder, load_cuad(self.settings.raw_dir / "CUADv1.json")
+            )
+        index_meta = IndexMeta.model_validate_json(
+            (config.index_dir / META_FILE).read_text(encoding="utf-8")
+        )
+        golden = split_only(self.golden, split, limit)
+        print(f"{name}: running {len(golden.questions)} {split} questions")
+        llm.reset_counters()
+        report = run_eval(
+            RunOptions(
+                name=name, splits=(split,), arms=("verified",), generate_arms=("verified",),
+                top_k=config.retrieval.top_k,
+            ),
+            golden, self.digest, load_retriever(config, embedder), index_meta,
+            load_aligned_spans(config), self.titles, llm, None, self.settings.llm.model, None,
+            progress=lambda msg: print(msg, file=sys.stderr), stage3=_stage3(config),
+        )  # fmt: skip
+        records = report["splits"][split]["arms"]["verified"]["questions"]
+        if records and all(r["status"] == "llm_error" for r in records):
+            raise LLMError("every LLM call failed; is Ollama running?")
+        print(f"{name}: {llm.calls} LLM calls, {llm.replayed} replayed from the cache")
+        saved = {"report": report, "llm_ms": llm.llm_ms}
+        if not any(r["status"] == "llm_error" for r in records):  # else retry next time
+            raw_path.parent.mkdir(parents=True, exist_ok=True)
+            partial = raw_path.with_suffix(".tmp")
+            partial.write_text(json.dumps(saved), encoding="utf-8")
+            partial.replace(raw_path)
+        return saved
+
+
 def cmd_experiment(args: argparse.Namespace) -> int:
     """Run one group of trials on the dev split and compare each with the current settings."""
     settings = _settings(args)
     trials = load_trials(Path(args.experiments), args.group)
     if args.only:
-        trials = [t for t in trials if t.name == args.only]
-        if not trials:
-            print(f"error: no trial '{args.only}' in group '{args.group}'", file=sys.stderr)
-            return 2
+        trials = [_pick(trials, args.only, args.group)]
+    promoted = {e["name"] for e in read_promotions(Path(args.promoted))}
+    for trial in [t for t in trials if t.name in promoted]:
+        print(f"{trial.name}: already promoted, part of the baseline now")
+        trials.remove(trial)
+    if not trials:
+        print("nothing to run")
+        return 0
     plan = [(BASELINE, settings), *((t.name, apply_trial(settings, t)) for t in trials)]
-    golden_path = settings.eval.golden_path
-    full = load_golden(golden_path)
-    entries = read_manifest(settings.manifest_path)
-    problems = validate_golden(full, {e.doc_id for e in entries})
-    if problems:
-        print("error: golden set is invalid:\n  " + "\n  ".join(problems), file=sys.stderr)
-        return 2
-    golden, digest = dev_only(full, args.limit), golden_hash(golden_path)
-    meta = IndexMeta.model_validate_json(
-        (settings.index_dir / META_FILE).read_text(encoding="utf-8")
-    )
-    titles = {e.doc_id: e.title for e in entries}
-    llm = CachedLLM(
-        OpenAICompatibleClient(settings.llm),
-        settings.llm.model_dump(mode="json"),
-        settings.paths.data_dir / "eval_cache" / "llm.jsonl",
-    )
-    embedder = _embedder(settings)
-    out_dir = settings.eval.reports_dir / "experiments"
+    runner = _TrialRunner(settings)
     results: list[dict[str, Any]] = []
     for name, config in plan:
-        key = trial_key(config, digest, meta.corpus_version, args.limit)
-        raw_path = out_dir / "raw" / f"{key}.json"
-        if raw_path.exists():
-            print(f"{name}: already done, reusing {raw_path}")
-            saved = json.loads(raw_path.read_text(encoding="utf-8"))
-        else:
-            if not (config.index_dir / META_FILE).exists():
-                print(f"{name}: building its own index in {config.paths.data_dir} (slow on a CPU)")
-                ingest_corpus(
-                    entries, config, embedder, load_cuad(settings.raw_dir / "CUADv1.json")
-                )
-            index_meta = IndexMeta.model_validate_json(
-                (config.index_dir / META_FILE).read_text(encoding="utf-8")
-            )
-            print(f"{name}: running {len(golden.questions)} dev questions")
-            llm.reset_counters()
-            report = run_eval(
-                RunOptions(
-                    name=name, splits=("dev",), arms=("verified",), generate_arms=("verified",),
-                    top_k=config.retrieval.top_k,
-                ),
-                golden, digest, load_retriever(config, embedder), index_meta,
-                load_aligned_spans(config), titles, llm, None, settings.llm.model, None,
-                progress=lambda msg: print(msg, file=sys.stderr), stage3=_stage3(config),
-            )  # fmt: skip
-            records = report["splits"]["dev"]["arms"]["verified"]["questions"]
-            if records and all(r["status"] == "llm_error" for r in records):
-                print("error: every LLM call failed; is Ollama running?", file=sys.stderr)
-                return 2
-            print(f"{name}: {llm.calls} LLM calls, {llm.replayed} replayed from the cache")
-            saved = {"report": report, "llm_ms": llm.llm_ms}
-            if not any(r["status"] == "llm_error" for r in records):  # else retry next time
-                raw_path.parent.mkdir(parents=True, exist_ok=True)
-                partial = raw_path.with_suffix(".tmp")
-                partial.write_text(json.dumps(saved), encoding="utf-8")
-                partial.replace(raw_path)
-        records = saved["report"]["splits"]["dev"]["arms"]["verified"]["questions"]
-        comparison = compare(results[0]["records"], records) if results else None
-        row = {
-            "name": name, "key": key, "records": records, "score": score(records),
-            "comparison": comparison, "llm_s": saved["llm_ms"] / 1000 / max(1, len(records)),
-            "created": saved["report"]["meta"]["created_utc"],
-        }  # fmt: skip
+        row = runner.run(name, config, "dev", args.limit)
+        comparison = compare(results[0]["records"], row["records"]) if results else None
+        row["comparison"] = comparison
         results.append(row)
         if comparison and not args.limit:  # a partial run is a smoke test, not a result
             append_ledger(
-                out_dir / "ledger.jsonl",
+                runner.out_dir / "ledger.jsonl",
                 {
                     "created_utc": row["created"], "group": args.group, "trial": name,
                     "overrides": next(t.overrides for t in trials if t.name == name),
-                    "key": key, "baseline_key": results[0]["key"], "golden": digest,
+                    "key": row["key"], "baseline_key": results[0]["key"], "golden": runner.digest,
                     "baseline": vars(results[0]["score"]), "result": vars(row["score"]),
                     "p_right": comparison.p_right, "p_risky": comparison.p_risky,
                     "verdict": comparison.verdict,
@@ -629,10 +664,78 @@ def cmd_experiment(args: argparse.Namespace) -> int:
         print(f"{name}: right {s.right}, risky shown {s.risky}, {verdict}")
         # Written after every trial, so stopping early still leaves a report.
         suffix = f"-limit{args.limit}" if args.limit else ""
-        path = out_dir / f"{args.group}{f'-{args.only}' if args.only else ''}{suffix}.md"
+        path = runner.out_dir / f"{args.group}{f'-{args.only}' if args.only else ''}{suffix}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(render_group(args.group, results, trials, digest), encoding="utf-8")
+        path.write_text(render_group(args.group, results, trials, runner.digest), encoding="utf-8")
     print(f"wrote {path}")
+    return 0
+
+
+def _pick(trials: list[Trial], name: str, group: str) -> Trial:
+    for trial in trials:
+        if trial.name == name:
+            return trial
+    raise ConfigError(f"no trial '{name}' in group '{group}'")
+
+
+def cmd_gate(args: argparse.Namespace) -> int:
+    """Run a dev winner once on the gate split. The result is final for this candidate."""
+    settings = _settings(args)
+    trial = _pick(load_trials(Path(args.experiments), args.group), args.trial, args.group)
+    config = apply_trial(settings, trial)
+    runner = _TrialRunner(settings)
+    dev = find_row(runner.out_dir / "ledger.jsonl", runner.key(config), runner.key(settings))
+    if dev is None or not dev["verdict"].startswith("WIN"):
+        found = dev["verdict"] if dev else "no full dev run with the current settings"
+        raise ConfigError(f"'{trial.name}' may not use the gate split: {found}")
+    ledger = runner.out_dir / "gate.jsonl"
+    keys = runner.key(config, "gate"), runner.key(settings, "gate")
+    if done := find_row(ledger, *keys):
+        print(f"{trial.name}: gate already run, the result stands: {done['verdict']}")
+        return 0
+    base, new = (runner.run(n, c, "gate") for n, c in ((BASELINE, settings), (trial.name, config)))
+    if base["score"].llm_errors or new["score"].llm_errors:
+        raise LLMError("some LLM calls failed, so nothing was recorded; run the same command again")
+    comparison = compare(base["records"], new["records"])
+    verdict = gate_verdict(base["score"], new["score"])
+    path = runner.out_dir / f"gate-{trial.name}.md"
+    path.write_text(
+        render_gate(trial.name, base["score"], new["score"], comparison, verdict, runner.digest),
+        encoding="utf-8",
+    )
+    append_ledger(
+        ledger,
+        {
+            "created_utc": new["created"], "group": args.group, "trial": trial.name,
+            "overrides": trial.overrides, "key": keys[0], "baseline_key": keys[1],
+            "golden": runner.digest, "baseline": vars(base["score"]), "result": vars(new["score"]),
+            "p_right": comparison.p_right, "p_risky": comparison.p_risky, "verdict": verdict,
+        },
+    )  # fmt: skip
+    for row in (base, new):
+        s = row["score"]
+        print(f"{row['name']}: right {s.right}, risky {s.risky}, false answers {s.false_answers}")
+    print(f"{trial.name}: {verdict}\nwrote {path}")
+    return 0
+
+
+def cmd_promote(args: argparse.Namespace) -> int:
+    """Make a trial that passed the gate part of the default settings."""
+    settings = _settings(args)
+    trial = _pick(load_trials(Path(args.experiments), args.group), args.trial, args.group)
+    config = apply_trial(settings, trial)
+    runner = _TrialRunner(settings)
+    keys = runner.key(config, "gate"), runner.key(settings, "gate")
+    row = find_row(runner.out_dir / "gate.jsonl", *keys)
+    if row is None:
+        raise ConfigError(f"'{trial.name}' has no gate result for the current settings")
+    promote(Path(args.promoted), trial, row)
+    print(f"promoted {trial.name}: {json.dumps(trial.overrides)} (undo with `legalrag rollback`)")
+    return 0
+
+
+def cmd_rollback(args: argparse.Namespace) -> int:
+    print(f"rolled back {rollback(Path(args.promoted))}")
     return 0
 
 
@@ -672,7 +775,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--only", help="run a single trial of the group")
     p.add_argument("--limit", type=int, help="spread-out subset for a quick smoke test")
     p.add_argument("--experiments", default="config/experiments.yaml")
+    p.add_argument("--promoted", default="config/promoted.yaml")
     p.set_defaults(func=cmd_experiment)
+
+    for name, func, helptext in (
+        ("gate", cmd_gate, "run a dev winner once on the gate split"),
+        ("promote", cmd_promote, "make a trial that passed the gate part of the default settings"),
+    ):
+        p = sub.add_parser(name, parents=[common], help=helptext)
+        p.add_argument("group", help="group in config/experiments.yaml")
+        p.add_argument("trial", help="trial name")
+        p.add_argument("--experiments", default="config/experiments.yaml")
+        p.add_argument("--promoted", default="config/promoted.yaml")
+        p.set_defaults(func=func)
+
+    p = sub.add_parser("rollback", parents=[common], help="undo the newest promotion")
+    p.add_argument("--promoted", default="config/promoted.yaml")
+    p.set_defaults(func=cmd_rollback)
 
     p = sub.add_parser("dev-render-pdfs", parents=[common], help="DEV ONLY: render synthetic PDFs")
     p.set_defaults(func=cmd_dev_render_pdfs)

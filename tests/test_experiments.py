@@ -9,7 +9,14 @@ import pytest
 import yaml
 
 from legalrag import cli
-from legalrag.config import AnswerConfig, RerankConfig, Settings, VerifierConfig, load_settings
+from legalrag.config import (
+    AnswerConfig,
+    RerankConfig,
+    Settings,
+    VerifierConfig,
+    load_settings,
+    read_promotions,
+)
 from legalrag.errors import ConfigError, LLMError
 from legalrag.eval.experiments import (
     CachedLLM,
@@ -17,11 +24,14 @@ from legalrag.eval.experiments import (
     append_ledger,
     apply_trial,
     compare,
-    dev_only,
+    gate_verdict,
     load_trials,
     mcnemar_p,
+    promote,
     render_group,
+    rollback,
     score,
+    split_only,
     trial_key,
 )
 from legalrag.eval.golden import load_golden, save_golden
@@ -81,10 +91,13 @@ def test_paraphrases_are_not_quotes() -> None:
 
 def test_every_shipped_trial_is_valid_and_changes_something() -> None:
     settings = load_settings(ROOT / "config" / "settings.v2.yaml")
+    promoted = {e["name"] for e in read_promotions(ROOT / "config" / "promoted.yaml")}
     names: list[str] = []
     keys = {trial_key(settings, "g", "c", None)}
     for group in GROUPS:
         for trial in load_trials(EXPERIMENTS, group):
+            if trial.name in promoted:
+                continue  # part of the baseline now
             changed = apply_trial(settings, trial)
             names.append(trial.name)
             keys.add(trial_key(changed, "g", "c", None))
@@ -104,10 +117,12 @@ def test_typos_forbidden_sections_and_no_ops_are_refused(overrides: dict[str, An
         apply_trial(settings, Trial(name="t", why="w", set=overrides))
 
 
-def test_only_dev_questions_can_be_scored() -> None:
+def test_the_sealed_test_split_cannot_be_scored() -> None:
     golden = load_golden(ROOT / "golden" / "golden_v2.yaml")
-    assert {q.split for q in dev_only(golden, None).questions} == {"dev"}
-    subset = dev_only(golden, 12).questions
+    assert {q.split for q in split_only(golden, "dev", None).questions} == {"dev"}
+    with pytest.raises(ConfigError, match="test split"):
+        split_only(golden, "test", None)
+    subset = split_only(golden, "dev", 12).questions
     assert len(subset) == 12 and len({q.type for q in subset}) >= 3
 
 
@@ -143,6 +158,42 @@ def runs(base: str, trial: str) -> tuple[list[dict[str, Any]], list[dict[str, An
 )
 def test_verdicts_put_safety_first(base: str, trial: str, verdict: str) -> None:
     assert compare(*runs(base, trial)).verdict.startswith(verdict)
+
+
+@pytest.mark.parametrize(
+    ("base", "trial", "verdict"),
+    [
+        ("WN", "RN", "PASS"),
+        ("CN", "RN", "PASS"),
+        ("WWN", "RRF", "FAIL: more false answers, more risky answers"),
+        ("ORN", "WWN", "FAIL: fewer right answers"),
+        ("RWN", "RWN", "FAIL: no improvement"),
+        ("WRN", "RON", "FAIL: more risky answers"),
+    ],
+)
+def test_gate_rule(base: str, trial: str, verdict: str) -> None:
+    a, b = runs(base, trial)
+    assert gate_verdict(score(a), score(b)) == verdict
+
+
+def test_promotions_change_settings_and_can_be_rolled_back(tmp_path: Path) -> None:
+    for name in ("settings.local.yaml", "settings.v2.yaml"):
+        (tmp_path / name).write_bytes((ROOT / "config" / name).read_bytes())
+    path = tmp_path / "promoted.yaml"
+    path.write_text("promoted: []\n", encoding="utf-8")
+    before = load_settings(tmp_path / "settings.v2.yaml")
+    trial = Trial(name="t", why="w", set={"retrieval": {"top_k": 7}})
+    with pytest.raises(ConfigError, match="did not pass"):
+        promote(path, trial, {"key": "k", "verdict": "FAIL: no improvement"})
+    promote(path, trial, {"key": "k", "verdict": "PASS"})
+    for name in ("settings.local.yaml", "settings.v2.yaml"):
+        assert load_settings(tmp_path / name).retrieval.top_k == 7
+    with pytest.raises(ConfigError, match="already promoted"):
+        promote(path, trial, {"key": "k", "verdict": "PASS"})
+    assert rollback(path) == "t"
+    assert load_settings(tmp_path / "settings.v2.yaml") == before
+    with pytest.raises(ConfigError, match="nothing"):
+        rollback(path)
 
 
 def test_a_cut_condition_is_risky_not_right() -> None:
@@ -257,14 +308,21 @@ def test_relevance_v2_verdict_is_parsed() -> None:
     assert check_relevance(verdict, "q", "s", "relevance-v2").answers_question is False
 
 
-def test_experiment_command_end_to_end(
-    mini_corpus: MiniCorpus, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_experiment_gate_promote_and_rollback_end_to_end(
+    mini_corpus: MiniCorpus,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Baseline + trials, a separate index for chunk trials, reuse on a second run, one ledger."""
+    """Trials, a separate index for chunk trials, reuse, one ledger; then the one-shot gate."""
     data = mini_corpus.settings.paths.data_dir
     write_manifest(mini_corpus.entries, mini_corpus.settings.manifest_path)
-    save_golden(mini_golden(), tmp_path / "golden.yaml")
+    dev = mini_golden()
+    gate = [q.model_copy(update={"id": f"gate-{q.id}", "split": "gate"}) for q in dev.questions]
+    both = dev.model_copy(update={"questions": [*dev.questions, *gate]})
+    save_golden(both, tmp_path / "golden.yaml")
     config = {
+        "promotions": "promoted.yaml",
         "paths": {"data_dir": str(data)},
         "cuad": {"github_zip_url": "http://invalid", "zenodo_zip_url": "http://invalid"},
         "embedding": {"backend": "hashing", "hashing_dim": 256},
@@ -280,7 +338,9 @@ def test_experiment_command_end_to_end(
             "small": {"why": "w", "set": {"ingest": {"chunk": {"max_chars": 300}}}},
         }
     }
-    for name, body in (("settings.yaml", config), ("trials.yaml", trials)):
+    nothing: dict[str, Any] = {"promoted": []}
+    files = (("settings.yaml", config), ("trials.yaml", trials), ("promoted.yaml", nothing))
+    for name, body in files:
         (tmp_path / name).write_text(yaml.safe_dump(body), encoding="utf-8")
 
     class Client(JsonLLM):
@@ -313,8 +373,9 @@ def test_experiment_command_end_to_end(
     monkeypatch.setattr(cli, "load_cuad", lambda _p: None)
     monkeypatch.setattr(cli, "load_aligned_spans", lambda _s: spans)
     live_index = (data / "index" / "chunks.jsonl").read_bytes()
-    command = ["experiment", "g", "--config", str(tmp_path / "settings.yaml"),
-               "--experiments", str(tmp_path / "trials.yaml")]  # fmt: skip
+    where = ["--config", str(tmp_path / "settings.yaml"), "--experiments",
+             str(tmp_path / "trials.yaml"), "--promoted", str(tmp_path / "promoted.yaml")]  # fmt: skip
+    command = ["experiment", "g", *where]
 
     assert cli.main([*command, "--limit", "3"]) == 0
     out = tmp_path / "reports" / "experiments"
@@ -331,3 +392,31 @@ def test_experiment_command_end_to_end(
     assert cli.main(command) == 0  # finished trials are reused, not run or logged again
     assert Client.calls == first_calls
     assert len((out / "ledger.jsonl").read_text().splitlines()) == 2
+
+    # Only a dev winner may use the gate split.
+    assert cli.main(["gate", "g", "quotes", *where]) == 2
+    assert "may not use the gate split" in capsys.readouterr().err
+    assert not (out / "gate.jsonl").exists()
+    rows[0]["verdict"] = "WIN on dev: try it on the gate split"
+    (out / "ledger.jsonl").write_text(json.dumps(rows[0]) + "\n", encoding="utf-8")
+    assert cli.main(["promote", "g", "quotes", *where]) == 2  # no gate result yet
+
+    assert cli.main(["gate", "g", "quotes", *where]) == 0
+    gate_rows = [json.loads(x) for x in (out / "gate.jsonl").read_text().splitlines()]
+    assert len(gate_rows) == 1 and gate_rows[0]["result"]["n"] == len(gate)
+    report = (out / "gate-quotes.md").read_text(encoding="utf-8")
+    assert "Rule, fixed before the run" in report and "gate-a1" not in report
+    calls = Client.calls
+    capsys.readouterr()
+    assert cli.main(["gate", "g", "quotes", *where]) == 0  # a second look changes nothing
+    assert "the result stands" in capsys.readouterr().out and Client.calls == calls
+    assert len((out / "gate.jsonl").read_text().splitlines()) == 1
+
+    gate_rows[0]["verdict"] = "PASS"
+    (out / "gate.jsonl").write_text(json.dumps(gate_rows[0]) + "\n", encoding="utf-8")
+    assert cli.main(["promote", "g", "quotes", *where]) == 0
+    assert load_settings(tmp_path / "settings.yaml").answer.complete_quotes
+    assert cli.main([*command, "--only", "quotes"]) == 0
+    assert "part of the baseline now" in capsys.readouterr().out
+    assert cli.main(["rollback", "--promoted", str(tmp_path / "promoted.yaml")]) == 0
+    assert not load_settings(tmp_path / "settings.yaml").answer.complete_quotes

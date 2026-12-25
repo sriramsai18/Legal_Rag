@@ -142,6 +142,12 @@ Do not run `-Split gate` while tuning, and leave `-Split test -Final` for the en
 .\tasks.ps1 experiment -V2 -Group rewrite
 .\tasks.ps1 experiment -V2 -Group chunks      # embeds all contracts again for each trial
 ```
+A trial that says `WIN on dev` gets **one** run on the gate split, and only a pass can be promoted:
+```powershell
+.\tasks.ps1 gate -V2 -Group clause -Only complete-quotes      # result is final
+.\tasks.ps1 promote -V2 -Group clause -Only complete-quotes   # writes config\promoted.yaml
+.\tasks.ps1 rollback                                          # undo the newest promotion
+```
 Reports land in `reports\experiments\<group>.md`. Stop with Ctrl+C at any time: finished trials and
 LLM replies are kept, so the same command continues. Run one command at a time.
 
