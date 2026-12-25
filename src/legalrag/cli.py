@@ -103,12 +103,12 @@ def _stage3(settings: Settings) -> Stage3:
     )
 
 
-def _second_client(settings: Settings) -> OpenAICompatibleClient | None:
-    """Client for the independent second check, on the same server as the main model."""
-    model = settings.verifier.second_model
-    if not model:
-        return None
-    return OpenAICompatibleClient(settings.llm.model_copy(update={"model": model}))
+def _second_clients(settings: Settings) -> tuple[OpenAICompatibleClient, ...]:
+    """Clients for the independent second check, on the same server as the main model."""
+    return tuple(
+        OpenAICompatibleClient(settings.llm.model_copy(update={"model": model}))
+        for model in settings.verifier.second_models
+    )
 
 
 def cmd_fetch_models(args: argparse.Namespace) -> int:
@@ -300,7 +300,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
             retriever,
             llm,
             titles,
-            replace(_stage3(settings), second=_second_client(settings)),
+            replace(_stage3(settings), second=_second_clients(settings)),
             args.top_k or settings.retrieval.top_k,
         )
     else:
@@ -538,7 +538,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
         print(f"error: unknown arm(s) {unknown}; choose from {list(ALL_ARMS)}", file=sys.stderr)
         return 2
     stage3 = (
-        replace(_stage3(settings), second=_second_client(settings))
+        replace(_stage3(settings), second=_second_clients(settings))
         if any(a in STAGE3_ARMS for a in arms)
         else None
     )
@@ -590,9 +590,11 @@ class _TrialRunner:
         else:
             saved = self._run(name, config, split, limit, raw_path)
         records = saved["report"]["splits"][split]["arms"]["verified"]["questions"]
+        # Runs saved before the second models were timed would look as fast as the baseline.
+        timed = saved.get("judges_timed") or not config.verifier.second_models
         return {
             "name": name, "key": key, "records": records, "score": score(records),
-            "llm_s": saved["llm_ms"] / 1000 / max(1, len(records)),
+            "llm_s": saved["llm_ms"] / 1000 / max(1, len(records)) if timed else None,
             "created": saved["report"]["meta"]["created_utc"],
         }  # fmt: skip
 
@@ -615,7 +617,8 @@ class _TrialRunner:
         index_meta = IndexMeta.model_validate_json(
             (config.index_dir / META_FILE).read_text(encoding="utf-8")
         )
-        stage3 = replace(_stage3(config), second=self._second(config))
+        judges = self._second(config)
+        stage3 = replace(_stage3(config), second=judges)
         golden = split_only(self.golden, split, limit)
         print(f"{name}: running {len(golden.questions)} {split} questions")
         llm.reset_counters()
@@ -632,7 +635,8 @@ class _TrialRunner:
         if records and all(r["status"] == "llm_error" for r in records):
             raise LLMError("every LLM call failed; is Ollama running?")
         print(f"{name}: {llm.calls} LLM calls, {llm.replayed} replayed from the cache")
-        saved = {"report": report, "llm_ms": llm.llm_ms}
+        llm_ms = llm.llm_ms + sum(j.llm_ms for j in judges)
+        saved = {"report": report, "llm_ms": llm_ms, "judges_timed": True}
         if not any(r["status"] == "llm_error" for r in records):  # else retry next time
             raw_path.parent.mkdir(parents=True, exist_ok=True)
             partial = raw_path.with_suffix(".tmp")
@@ -640,22 +644,26 @@ class _TrialRunner:
             partial.replace(raw_path)
         return saved
 
-    def _second(self, config: Settings) -> CachedLLM | None:
-        client = _second_client(config)
-        if client is None:
-            return None
-        model = config.verifier.second_model
-        try:  # otherwise only the questions that reach this check would fail, one by one
-            client.complete([{"role": "user", "content": "Reply with OK."}])
-        except LLMError as exc:
-            raise LLMError(
-                f"second model '{model}' does not answer. Get it with `ollama pull {model}` ({exc})"
-            ) from exc
-        return CachedLLM(
-            client,
-            {**config.llm.model_dump(mode="json"), "model": model},
-            self.settings.paths.data_dir / "eval_cache" / "llm.jsonl",
-        )
+    def _second(self, config: Settings) -> tuple[CachedLLM, ...]:
+        judges = []
+        for model, client in zip(
+            config.verifier.second_models, _second_clients(config), strict=True
+        ):
+            try:  # otherwise only the questions that reach this check would fail, one by one
+                client.complete([{"role": "user", "content": "Reply with OK."}])
+            except LLMError as exc:
+                raise LLMError(
+                    f"second model '{model}' does not answer. "
+                    f"Get it with `ollama pull {model}` ({exc})"
+                ) from exc
+            judges.append(
+                CachedLLM(
+                    client,
+                    {**config.llm.model_dump(mode="json"), "model": model},
+                    self.settings.paths.data_dir / "eval_cache" / "llm.jsonl",
+                )
+            )
+        return tuple(judges)
 
 
 def cmd_experiment(args: argparse.Namespace) -> int:

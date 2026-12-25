@@ -456,10 +456,11 @@ def render_group(
     for row in rows:
         s: Score = row["score"]
         verdict = row["comparison"].verdict if row["comparison"] else "reference"
+        llm_s = "not timed" if row["llm_s"] is None else f"{row['llm_s']:.1f}"
         out.append(
             f"| {row['name']} | {s.right}/{s.answerable} | {s.risky}/{s.shown} shown "
             f"| {s.false_answers}/{s.refusable} | {s.off_label} | {s.cut_quotes} "
-            f"| {s.hit}/{s.answerable} | {row['llm_s']:.1f} | {verdict} |"
+            f"| {s.hit}/{s.answerable} | {llm_s} | {verdict} |"
         )
     out += [
         "",

@@ -242,11 +242,18 @@ def test_both_judges_must_agree(mini_corpus: MiniCorpus) -> None:
             question, ["contract_texas"], mini_corpus.retriever, writer, TITLES, stage3, 3
         )
 
-    for agrees in (True, False):
+    def judge(agrees: bool) -> Reply:
         reply = {"question_topic": "a", "clause_topic": "b", "answers_question": agrees}
-        result = run(dataclasses.replace(base, second=Reply(json.dumps(reply))))
-        assert result.statements[0].second_check is agrees
-        assert (result.abstain_reason is None) is agrees
+        return Reply(json.dumps(reply))
+
+    for votes in ((True,), (False,), (True, True), (True, False), (False, True)):
+        names = VerifierConfig(second_model=", ".join("judge" for _ in votes))
+        judges = tuple(judge(v) for v in votes)
+        result = run(dataclasses.replace(base, verify=names, second=judges))
+        assert result.statements[0].second_check is all(votes)
+        assert (result.abstain_reason is None) is all(votes)
+    with pytest.raises(ConfigError, match="client is missing"):  # two named, one supplied
+        run(dataclasses.replace(base, verify=names, second=(judge(True),)))
     with pytest.raises(ConfigError, match="client is missing"):  # never silently skipped
         run(base)
 
@@ -274,9 +281,10 @@ def test_report_lists_every_trial() -> None:
     base, trial = runs("WWN", "RWN")
     rows = [
         {"name": "baseline", "score": score(base), "comparison": None, "llm_s": 1.0},
-        {"name": "t", "score": score(trial), "comparison": compare(base, trial), "llm_s": 1.0},
+        {"name": "t", "score": score(trial), "comparison": compare(base, trial), "llm_s": None},
     ]
     text = render_group("g", rows, [Trial(name="t", why="Because.", set={"answer": {}})], "hash")
+    assert "| not timed |" in text
     assert "| t | 1/2 |" in text and "`q0`" in text and "Because." in text
 
 

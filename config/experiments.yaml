@@ -35,6 +35,10 @@ second:                                  # 2b. an independent judge from another
     why: Same check with a larger model from a third maker.
     goal: safety
     set: {verifier: {second_model: "gemma3:4b"}}
+  second-both:                           # added after seeing the two results above, so the gate decides
+    why: On dev the two judges caught almost entirely different mistakes, so ask both.
+    goal: safety
+    set: {verifier: {second_model: "llama3.2:3b, gemma3:4b"}}
 
 rewrite:                                 # 3. questions in everyday wording
   rewrite-query:

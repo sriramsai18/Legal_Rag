@@ -40,7 +40,7 @@ class Stage3:
     rerank: RerankConfig
     verify: VerifierConfig
     answer: AnswerConfig = field(default_factory=AnswerConfig)
-    second: StructuredClient | None = None  # client for ``verify.second_model``
+    second: tuple[StructuredClient, ...] = ()  # one client per ``verify.second_models``
 
 
 def is_supported(statement: CheckedStatement, minimum: float) -> bool:
@@ -106,12 +106,15 @@ def check_statements(
             s.answers_question = verdict.answers_question
             s.clause_topic = verdict.clause_topic
             s.kept = verdict.answers_question
-        if s.kept and stage3.second is not None:
+        if s.kept and stage3.second:
             # The first judge also wrote the answer, so it tends to repeat its own mistake.
-            second = check_relevance(
-                stage3.second, question, s.text, stage3.verify.relevance_prompt
+            # One "no" is enough to withhold the statement; the remaining judges are not asked.
+            s.second_check = s.kept = all(
+                check_relevance(
+                    judge, question, s.text, stage3.verify.relevance_prompt
+                ).answers_question
+                for judge in stage3.second
             )
-            s.second_check = s.kept = second.answers_question
 
 
 def render_statements(
@@ -141,7 +144,7 @@ def answer_verified(
     stage3: Stage3,
     top_k: int,
 ) -> AnswerResult:
-    if stage3.verify.second_model and stage3.second is None:
+    if len(stage3.verify.second_models) != len(stage3.second):
         raise ConfigError("verifier.second_model is set but its client is missing")
     docs = list(dict.fromkeys(doc_ids))
     started = time.perf_counter()

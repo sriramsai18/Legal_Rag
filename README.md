@@ -247,8 +247,10 @@ dev, not for significance, because the split is small. A repeat only prints the 
 report shows counts, not question ids, so nobody tunes on them. `legalrag promote` accepts only a
 recorded pass and adds an entry to `config/promoted.yaml`; `legalrag rollback` removes the newest one.
 
-**Second check.** `verifier.second_model` names another LLM on the same server. It judges only the
-statements the first check accepted, and both must agree (off by default, still being measured). The
+**Second check.** `verifier.second_model` names one or more other LLMs on the same server (separated by
+commas). They judge only the statements the first check accepted, and all must agree (off by default,
+still being measured). On dev `llama3.2:3b` and `gemma3:4b` each removed 4 of 16 risky answers, too few
+to rule out luck, but almost entirely different ones, which is why `second-both` was added. The
 first judge is the model that wrote the answer, and a new prompt for it (`relevance-v2`) raised false
 answers on dev from 1/48 to 7/48. Such a check can only withhold answers, so it is a *safety* trial: it
 must remove at least 2 risky answers for every right answer it loses, on dev with p < 0.05 and then on
