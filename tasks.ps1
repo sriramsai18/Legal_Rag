@@ -13,7 +13,7 @@ Windows task runner (replaces the Makefile).   Usage:  .\tasks.ps1 <task> [optio
   golden-validate                 check the frozen golden question set
   eval-retrieval                  fast, no LLM: retrieval metrics for dense / bm25 / hybrid (dev split)
   eval-baseline [-JudgeModel m]   hybrid end to end (+ faithfulness / relevancy if a judge model is given)
-  fetch-models                    one-time download of the Stage 3 reranker + NLI verifier (~0.7 GB)
+  fetch-models                    one-time download of the search, reranker and NLI models (~1.1 GB)
   eval-verified [-JudgeModel m]   Stage 3 end to end: rerank + structured answers + NLI check
   eval-stage3 [-JudgeModel m]     hybrid vs hybrid_rerank vs verified, each end to end (slow)
   eval-ablation [-JudgeModel m]   dense vs bm25 vs hybrid, each end to end (slow)
@@ -28,7 +28,6 @@ Windows task runner (replaces the Makefile).   Usage:  .\tasks.ps1 <task> [optio
   monitor -V2                     ask 24 dev questions again: has the quality dropped?
   heal -V2                        monitor; after a drop, run the trials and the gate (add --promote to switch)
   serve -V2                       start Redletter and open it in the browser; Ctrl+C stops it
-  serve -Label                    the same with doubtful answers marked "Not sure" (not gated yet)
   opening -V2                     save the example answer that the app opens with again
   reviews -V2                     questions that were passed on to a person
       add -Limit 5 to try 5 questions first; -Final -Split test only for the one final test run

@@ -125,14 +125,17 @@ def _embedder(settings: Settings) -> Embedder:
 
 
 def cmd_fetch_models(args: argparse.Namespace) -> int:
-    """Download the Stage 3 encoders once, so every later run can stay offline."""
+    """Download the search and checking models once, so every later run can stay offline."""
     try:
         from huggingface_hub import snapshot_download
     except ImportError:
         print("error: run `uv sync --extra dense` first", file=sys.stderr)
         return 2
     settings = _settings(args)
-    for name in (settings.rerank.model_name, settings.verifier.model_name):
+    names = [settings.rerank.model_name, settings.verifier.model_name]
+    if settings.embedding.backend == "sentence_transformers":
+        names.insert(0, settings.embedding.model_name)
+    for name in names:
         if "@" in name or Path(name).expanduser().is_dir():
             print(f"{name}: a model of your own, nothing to fetch")
             continue
@@ -1196,7 +1199,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_cache_clear)
 
     p = sub.add_parser(
-        "fetch-models", parents=[common], help="download the reranker and NLI verifier once"
+        "fetch-models", parents=[common], help="download the search and checking models once"
     )
     p.set_defaults(func=cmd_fetch_models)
 
