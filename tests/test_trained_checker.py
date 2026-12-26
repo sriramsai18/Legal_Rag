@@ -8,7 +8,13 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from legalrag.config import AnswerConfig, RerankConfig, VerifierConfig, load_settings
+from legalrag.config import (
+    AnswerConfig,
+    RerankConfig,
+    VerifierConfig,
+    load_settings,
+    read_promotions,
+)
 from legalrag.cross_encoder import load_cross_encoder
 from legalrag.errors import ConfigError
 from legalrag.eval.experiments import apply_trial, load_trials, trial_key
@@ -102,14 +108,15 @@ def test_a_warning_needs_a_judge_and_the_check_that_withholds(mini_corpus: MiniC
         ask(mini_corpus, None, WARNS, governing_law_llm())
 
 
-def test_the_preview_settings_are_the_trial_and_the_app_leaves_it_off() -> None:
+def test_the_app_shows_the_label_only_once_it_is_promoted() -> None:
     settings = load_settings(ROOT / "config" / "settings.v2.yaml")
-    assert not settings.verifier.judge_warns
+    entries = read_promotions(ROOT / "config" / "promoted.yaml")
+    promoted = "not-sure" in {entry["name"] for entry in entries}
+    assert settings.verifier.judge_warns == promoted  # never before it passed the gate
     (trial,) = load_trials(ROOT / "config" / "experiments.yaml", "label")
     assert trial.goal == "label"
     preview = load_settings(ROOT / "config" / "settings.label.yaml")
-    assert apply_trial(settings, trial) == preview
-    assert trial_key(preview, "g", "c", None) != trial_key(settings, "g", "c", None)
+    assert preview == (settings if promoted else apply_trial(settings, trial))
 
 
 def test_a_missing_judge_is_an_error_and_not_a_skipped_check(mini_corpus: MiniCorpus) -> None:
@@ -144,16 +151,17 @@ def test_a_model_is_found_by_name_and_refused_with_other_weights(
         load_cross_encoder("checker/judge@00000000", "cpu", False, 352)
 
 
-def test_model_and_limit_are_part_of_a_trials_key() -> None:
+def test_model_limit_and_warning_are_part_of_a_trials_key() -> None:
     settings = load_settings(ROOT / "config" / "settings.v2.yaml")
-    assert not settings.verifier.judge_model
-    before = trial_key(settings, "g", "c", None)
-    on = settings.model_copy(deep=True)
-    on.verifier = VerifierConfig(judge_model=JUDGE, judge_min=0.5)
-    other = settings.model_copy(deep=True)
-    other.verifier = VerifierConfig(judge_model=JUDGE, judge_min=0.9)
-    keys = {before, trial_key(on, "g", "c", None), trial_key(other, "g", "c", None)}
-    assert len(keys) == 3
+
+    def key(model: str = "", limit: float = 0.0, warns: bool = False) -> str:
+        changed = settings.model_copy(deep=True)
+        judge = {"judge_model": model, "judge_min": limit, "judge_warns": warns}
+        changed.verifier = settings.verifier.model_copy(update=judge)
+        return trial_key(changed, "g", "c", None)
+
+    keys = [key(), key(JUDGE, 0.5), key(JUDGE, 0.9), key(JUDGE, 0.5, warns=True)]
+    assert len(set(keys)) == 4
 
 
 def test_every_checker_trial_fits_the_current_settings() -> None:
@@ -162,5 +170,11 @@ def test_every_checker_trial_fits_the_current_settings() -> None:
     changed = {name: apply_trial(settings, t) for name, t in trials.items()}
     assert changed["judge-extra"].verifier.check_relevance
     assert not changed["judge-instead"].verifier.check_relevance
+    for (
+        name,
+        trial,
+    ) in trials.items():  # a trial of the judge measures it as a filter, not a warning
+        if "verifier" in trial.overrides:
+            assert not changed[name].verifier.judge_warns, name
     assert all(c.rerank.blend and c.verifier.check_subject for c in changed.values())
     assert changed["rank-and-judge"].rerank.model_name == changed["rank-trained"].rerank.model_name

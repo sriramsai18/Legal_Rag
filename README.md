@@ -342,7 +342,7 @@ None of the five went to the gate. On the everyday questions, which are not word
 had fewer right answers than the current settings (18/30): `judge-extra` 17, `rank-and-judge-alone`, the best on
 dev, only 13.
 
-**Warning label (built, off until it passes the gate).** The judge is a poor censor but a useful doubter. Replayed
+**Warning label (passed the gate).** The judge is a poor censor but a useful doubter. Replayed
 on the recorded answers of dev and the everyday questions, it doubts 10 of the 66 answers shown, and 5 of those 10
 are not right, against 6 of the other 56. So the trial `label/not-sure` shows such an answer with "Not sure, please
 check this yourself" and also puts it into the review queue. It never adds, removes or changes an answer, and it
@@ -350,6 +350,10 @@ does not catch everything: the one false answer among the 66 carries no warning.
 so they cannot prove it. Rule for the gate, fixed before its run: the same answers as without the label, answers
 with the warning are not right at least twice as often as the others (one-sided Fisher test, p < 0.05), and at most
 15% of the right answers carry it.
+
+**Gate result** (261 questions used for nothing else, run once): 86 answers shown, 23 of them with the warning.
+20 of those 23 are not right, against 6 of the other 63, so 90% of the unmarked answers are right. PASS. It is part
+of the default settings, so the app needs the trained judge model to start (`training/README.md`).
 
 ## Stage 6: workflow and API
 
@@ -378,7 +382,7 @@ compose --withheld-> escalate (review queue)
 ## Stage 7: the app
 
 `.\tasks.ps1 serve -V2` starts Redletter on `http://127.0.0.1:8000` and opens it. It needs Ollama with
-`qwen2.5:3b`, and the prepared contracts in `data_v2/`.
+`qwen2.5:3b`, the prepared contracts in `data_v2/` and the trained judge model (`training/README.md`).
 
 ![Two contracts compared, each with its own quote and page](docs/redletter-compare.png)
 
@@ -386,7 +390,7 @@ compose --withheld-> escalate (review queue)
   Anything the app says itself, including "No clear answer", is never red.
 * **It can refuse.** A comparison with evidence for only one contract shows neither side, and offers to ask
   about that one alone. Questions with a near miss wait under "Questions to check" for a person.
-* **It can say "not sure"** (off until it passes the gate; `.\tasks.ps1 serve -Label` shows it). A solid red flag
+* **It can say "not sure".** A solid red flag
   has passed every check. A dashed one holds the contract's words too, but a second model doubts that they answer
   the question.
 * **Only prepared contracts.** The app lists the 40 contracts in `config/library.yaml`, all from the dev split,

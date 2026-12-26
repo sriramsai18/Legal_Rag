@@ -1,6 +1,6 @@
 # docker compose up --build      then open http://localhost:8000
-# Needs Ollama running on this machine, the ingested contracts in data_v2/ and the two encoders in
-# the Hugging Face cache (`.\tasks.ps1 fetch-models`).
+# Needs Ollama running on this machine, the ingested contracts in data_v2/, the two encoders in the
+# Hugging Face cache (`.\tasks.ps1 fetch-models`) and the trained judge model (training/README.md).
 services:
   api:
     build: .
@@ -10,6 +10,7 @@ services:
       LEGALRAG_CONFIG: config/settings.v2.yaml
       LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
       HF_HOME: /models
+      LEGALRAG_MODELS: /own-models
       HF_HUB_OFFLINE: "1"
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -17,6 +18,8 @@ services:
       - ./data_v2:/app/data_v2
       # Only the model files: the folder above also holds your Hugging Face access token.
       - ${HF_HUB_CACHE:-~/.cache/huggingface/hub}:/models/hub:ro
+      # Models trained for this project: the judge behind the "Not sure" mark.
+      - ${OWN_MODELS:-${LOCALAPPDATA:-~/.local/share}/legal-rag/models}:/own-models:ro
     mem_limit: 4g # used about 1 GB in a test
     oom_score_adj: 1000 # short of memory: stop this container before any other
     read_only: true

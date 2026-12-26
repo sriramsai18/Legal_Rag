@@ -15,3 +15,10 @@ promoted:
       check_subject: true
     rerank:
       blend: true
+- name: not-sure
+  gate_key: 193af4ee8e5e
+  set:
+    verifier:
+      judge_model: checker/judge@4e6077c3
+      judge_min: 0.5
+      judge_warns: true

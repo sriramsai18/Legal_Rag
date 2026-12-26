@@ -84,10 +84,10 @@ checker:                                 # 3d. the two models trained on Kaggle 
   judge-extra:
     why: The trained judge must agree with the LLM's own check, so it can only withhold answers.
     goal: safety
-    set: {verifier: {judge_model: checker/judge@4e6077c3, judge_min: 0.5}}
+    set: {verifier: {judge_model: checker/judge@4e6077c3, judge_min: 0.5, judge_warns: false}}
   judge-instead:
     why: The trained judge replaces the LLM's check, which refuses many right answers.
-    set: {verifier: {judge_model: checker/judge@4e6077c3, judge_min: 0.9, check_relevance: false}}
+    set: {verifier: {judge_model: checker/judge@4e6077c3, judge_min: 0.9, judge_warns: false, check_relevance: false}}
   rank-trained:
     why: The trained reranker, still blended with the search order, finds the right clause more often.
     set: {rerank: {model_name: checker/rerank@d8944f4d}}
@@ -95,14 +95,14 @@ checker:                                 # 3d. the two models trained on Kaggle 
     why: Better ranking brings more clauses, right and wrong; the judge may stop the wrong ones.
     set:
       rerank: {model_name: checker/rerank@d8944f4d}
-      verifier: {judge_model: checker/judge@4e6077c3, judge_min: 0.5}
+      verifier: {judge_model: checker/judge@4e6077c3, judge_min: 0.5, judge_warns: false}
   # Added after the first run of the four above: the LLM's check rejected clauses the judge was sure of.
   # It only combines two of them, with their limits unchanged.
   rank-and-judge-alone:
     why: Better ranking, and the trained judge decides alone, because the LLM's check loses right answers.
     set:
       rerank: {model_name: checker/rerank@d8944f4d}
-      verifier: {judge_model: checker/judge@4e6077c3, judge_min: 0.9, check_relevance: false}
+      verifier: {judge_model: checker/judge@4e6077c3, judge_min: 0.9, judge_warns: false, check_relevance: false}
 
 label:                                   # 3e. show the trained judge's doubt instead of acting on it
   # Written after judge-extra had run on dev and on the everyday questions: there half of the answers it

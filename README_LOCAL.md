@@ -168,7 +168,6 @@ LLM replies are kept, so the same command continues. Run one command at a time.
 ```powershell
 .\tasks.ps1 setup                       # once: installs LangGraph and FastAPI
 .\tasks.ps1 serve -V2                   # starts Redletter and opens it (about 30 s); Ollama must be running
-.\tasks.ps1 serve -Label                # the same with doubtful answers marked "Not sure" (not gated yet)
 .\tasks.ps1 reviews -V2                 # questions it refused although a clause came close
 .\tasks.ps1 monitor -V2                 # 24 questions asked again; exit code 1 after a drop
 .\tasks.ps1 heal -V2                    # monitor, then trials and gate if the quality dropped
