@@ -96,6 +96,13 @@ checker:                                 # 3d. the two models trained on Kaggle 
     set:
       rerank: {model_name: checker/rerank@d8944f4d}
       verifier: {judge_model: checker/judge@4e6077c3, judge_min: 0.5}
+  # Added after the first run of the four above: the LLM's check rejected clauses the judge was sure of.
+  # It only combines two of them, with their limits unchanged.
+  rank-and-judge-alone:
+    why: Better ranking, and the trained judge decides alone, because the LLM's check loses right answers.
+    set:
+      rerank: {model_name: checker/rerank@d8944f4d}
+      verifier: {judge_model: checker/judge@4e6077c3, judge_min: 0.9, check_relevance: false}
 
 chunks:                                  # 4. slowest: each trial embeds all 100 contracts again
   chunks-1200:

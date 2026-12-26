@@ -315,7 +315,7 @@ reaches the gate uses those questions once more, so new ones are needed after se
 **Trained checker (connected, off by default).** 228 contracts that no golden set uses give about 45,000
 labelled pairs for a judge ("does this clause answer the question?") and 60,000 for a reranker; 39 more
 contracts measure them. Both were trained on Kaggle; `training/README.md` has the steps and the scores. The
-trial group `checker` compares four ways to use them. They must win on dev and pass the gate like every other
+trial group `checker` compares five ways to use them. They must win on dev and pass the gate like every other
 change. Settings name a model with the start of its weights' SHA-256 (`checker/judge@4e6077c3`), and other
 weights in that folder are refused, so results of two trainings cannot be mixed.
 
