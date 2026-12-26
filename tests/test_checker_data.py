@@ -43,7 +43,7 @@ def test_no_training_wording_is_used_for_evaluation() -> None:
         *(a[1] for a in build_gate2.ATTACKS),
         *(
             q.question
-            for name in ("golden_v1", "golden_v2", "golden_gate2")
+            for name in ("golden_v1", "golden_v2", "golden_gate2", "golden_everyday")
             for q in load_golden(ROOT / "golden" / f"{name}.yaml").questions
         ),
     }

@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 QuestionType = Literal["answerable", "comparison", "unanswerable", "adversarial"]
 Split = Literal["dev", "gate", "test"]
 MIN_QUESTIONS = 50
+EVERYDAY_VERSION = 4  # everyday questions with hand-marked passages (eval/everyday.py)
 EXPECTED_BY_TYPE: dict[str, str] = {
     "answerable": "answer",
     "comparison": "answer",
@@ -57,7 +58,9 @@ class GoldenSet(BaseModel):
 
     @property
     def splits(self) -> tuple[Split, ...]:
-        by_version: dict[int, tuple[Split, ...]] = {1: ("dev", "test"), 3: ("gate",)}
+        by_version: dict[int, tuple[Split, ...]] = {
+            1: ("dev", "test"), 3: ("gate",), EVERYDAY_VERSION: ("dev",),
+        }  # fmt: skip
         return by_version.get(self.version, ("dev", "gate", "test"))
 
     def for_split(self, split: Split) -> list[GoldenQuestion]:
@@ -93,11 +96,11 @@ def validate_golden(golden: GoldenSet, known_doc_ids: Collection[str]) -> list[s
     problems: list[str] = []
     ids = [q.id for q in golden.questions]
     problems += [f"duplicate id {i}" for i, n in Counter(ids).items() if n > 1]
-    if len(golden.questions) < MIN_QUESTIONS:
-        problems.append(
-            f"only {len(golden.questions)} questions; the spec needs at least {MIN_QUESTIONS}"
-        )
-    for kind in EXPECTED_BY_TYPE:
+    everyday = golden.version == EVERYDAY_VERSION
+    fewest = 30 if everyday else MIN_QUESTIONS  # a review may drop some of the 40
+    if len(golden.questions) < fewest:
+        problems.append(f"only {len(golden.questions)} questions; the spec needs at least {fewest}")
+    for kind in ("answerable", "unanswerable") if everyday else EXPECTED_BY_TYPE:
         if not any(q.type == kind for q in golden.questions):
             problems.append(f"no '{kind}' questions")
     doc_split: dict[str, str] = {}

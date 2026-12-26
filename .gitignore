@@ -20,6 +20,7 @@ data_gate2/*
 data_checker/
 models/
 reports/experiments/raw/
+reports/everyday/experiments/raw/
 .env
 *.egg-info/
 dist/

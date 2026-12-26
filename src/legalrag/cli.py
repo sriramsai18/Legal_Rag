@@ -27,7 +27,7 @@ from legalrag.cache.semantic import (
 from legalrag.config import Settings, load_settings, read_promotions
 from legalrag.doctor import run_doctor, served_models
 from legalrag.errors import ConfigError, LegalRagError, LLMError
-from legalrag.eval import build_gate2
+from legalrag.eval import build_gate2, everyday
 from legalrag.eval.build_golden import build_golden, render_review
 from legalrag.eval.build_golden_v2 import (
     build_golden_v2,
@@ -67,7 +67,14 @@ from legalrag.eval.experiments import (
     trial_key,
     unproven_promotions,
 )
-from legalrag.eval.golden import Split, golden_hash, load_golden, save_golden, validate_golden
+from legalrag.eval.golden import (
+    GoldenSet,
+    Split,
+    golden_hash,
+    load_golden,
+    save_golden,
+    validate_golden,
+)
 from legalrag.eval.judge import Judge
 from legalrag.eval.report import write_report
 from legalrag.eval.runner import ALL_ARMS, STAGE3_ARMS, RunOptions, run_eval
@@ -75,7 +82,8 @@ from legalrag.eval.similar import near_copies
 from legalrag.generation.answer import AnswerResult, answer_question
 from legalrag.generation.llm_client import OpenAICompatibleClient, server_url
 from legalrag.generation.verified import answer_verified
-from legalrag.ingest.align_cuad import chunk_hits_gold, load_cuad
+from legalrag.ingest.align_cuad import AlignedSpan, chunk_hits_gold, load_cuad
+from legalrag.ingest.canonical import load_canonical
 from legalrag.ingest.download_cuad import (
     build_manifest,
     download_file,
@@ -548,7 +556,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
     if problems:
         print("error: golden set is invalid:\n  " + "\n  ".join(problems), file=sys.stderr)
         return 2
-    spans = load_aligned_spans(settings)
+    spans = _gold_spans(golden, settings)
     if not spans:
         print(
             "error: no aligned CUAD spans found; run `legalrag ingest` with the annotations present.",
@@ -601,6 +609,15 @@ def cmd_eval(args: argparse.Namespace) -> int:
     json_path, md_path = write_report(report, Path(args.out_dir or settings.eval.reports_dir))
     print(f"wrote {json_path}\nwrote {md_path}")
     return 0
+
+
+def _gold_spans(golden: GoldenSet, settings: Settings) -> dict[str, list[AlignedSpan]]:
+    """Where the right answers are in the contracts of this golden set."""
+
+    def text_of(doc_id: str) -> str:
+        return load_canonical(settings.canonical_dir / f"{doc_id}.json").text
+
+    return everyday.gold_spans(golden, load_aligned_spans(settings), text_of)
 
 
 class _TrialRunner:
@@ -684,7 +701,7 @@ class _TrialRunner:
                 top_k=config.retrieval.top_k,
             ),
             golden, self.digest, load_retriever(config, embedder), index_meta,
-            load_aligned_spans(config), self.titles, llm, None, self.settings.llm.model, None,
+            _gold_spans(golden, config), self.titles, llm, None, self.settings.llm.model, None,
             progress=lambda msg: print(msg, file=sys.stderr), stage3=stage3,
         )  # fmt: skip
         records = report["splits"][split]["arms"]["verified"]["questions"]
@@ -729,7 +746,7 @@ class _TrialRunner:
                 name="monitor", splits=("dev",), arms=("verified",), generate_arms=("verified",),
                 top_k=self.settings.retrieval.top_k,
             ),
-            golden, self.digest, load_retriever(self.settings, embedder), meta, load_aligned_spans(self.settings),
+            golden, self.digest, load_retriever(self.settings, embedder), meta, _gold_spans(golden, self.settings),
             self.titles, OpenAICompatibleClient(self.settings.llm), None, self.settings.llm.model,
             None, progress=lambda msg: print(msg, file=sys.stderr),
             stage3=replace(build_stage3(self.settings), second=second_clients(self.settings)),
@@ -867,6 +884,8 @@ def _run_gate(runner: _TrialRunner, group: str, trial: Trial) -> str:
         found = dev["verdict"] if dev else "no full dev run with the current settings"
         raise ConfigError(f"'{trial.name}' may not use the gate split: {found}")
     gate = _gate_runner(runner)
+    if not gate.golden.for_split("gate"):
+        raise ConfigError(f"{gate.settings.eval.golden_path} has no gate questions")
     settings, config = gate.settings, apply_trial(gate.settings, trial)
     ledger = runner.out_dir / "gate.jsonl"
     keys = _gate_keys(gate, trial)

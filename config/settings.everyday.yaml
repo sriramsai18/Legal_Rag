@@ -1,0 +1,9 @@
+# 40 questions in everyday words on the contracts of the app: does a setting that wins on the usual dev
+# questions also understand how people really ask? Same contracts and settings as v2, own reports.
+# Use:  .\tasks.ps1 experiment -Everyday -Group checker
+extends: settings.v2.yaml
+
+eval:
+  golden_path: golden/golden_everyday.yaml
+  reports_dir: reports/everyday
+  gate_settings: null   # a win here opens nothing: only the v2 dev questions lead to the gate

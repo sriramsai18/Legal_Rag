@@ -19,6 +19,7 @@ Windows task runner (replaces the Makefile).   Usage:  .\tasks.ps1 <task> [optio
   eval-ablation [-JudgeModel m]   dense vs bm25 vs hybrid, each end to end (slow)
   experiment -V2 -Group clause    compare settings on dev; groups: clause, relevance, second, rewrite, rank, checks, checker, chunks
       -Only <trial> runs one trial; stop with Ctrl+C at any time, a re-run continues
+      -Everyday instead of -V2: the same comparison on 40 questions in everyday words
   gate -V2 -Group clause -Only <trial>      run a dev winner ONCE on the gate split
   gate-setup -Zip C:\path\CUAD_v1.zip      once: fetch and index the 60 contracts of the second gate set
   checker-data -Zip C:\path\CUAD_v1.zip    training data for the clause checker (training\README.md)
@@ -47,12 +48,15 @@ param(
     [switch]$Verified,
     [switch]$Cache,
     [switch]$V2,
+    [switch]$Everyday,
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest
 )
 $ErrorActionPreference = "Stop"
 if ($env:LEGALRAG_CONFIG -like "config\settings.*.yaml") { $env:LEGALRAG_CONFIG = "" }  # set by an earlier run
 Set-Location $PSScriptRoot
-if ($V2) {
+if ($Everyday) {
+    $env:LEGALRAG_CONFIG = "config\settings.everyday.yaml"
+} elseif ($V2) {
     $env:LEGALRAG_CONFIG = "config\settings.v2.yaml"
 } elseif (-not $env:LEGALRAG_CONFIG -and (Test-Path "config\settings.local.yaml")) {
     $env:LEGALRAG_CONFIG = "config\settings.local.yaml"

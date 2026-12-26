@@ -1,0 +1,866 @@
+version: 4
+description: 40 questions in everyday words, one for each contract that the app offers. 30 were written
+  from a passage drawn at random from the contract, 10 ask for something that the contract does not say.
+  Claude wrote and labelled them before any answer to them was seen. Not legal advice.
+seed: 40
+questions:
+- id: e01
+  type: answerable
+  question: What do we have to do if secret information gets out by accident?
+  doc_ids:
+  - azulsa_20170303_f_1a_ex_10_3_9943903_ex_10_3_maintenance_agreement2
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: azulsa_20170303_f_1a_ex_10_3_9943903_ex_10_3_maintenance_agreement2
+    category: e01-1
+    cuad_text: upon discovery of any disclosure of Confidential Information, regardless of whether such
+      discovery is intentional or inadvertent, the Receiving Party shall promptly notify the Disclosing
+      Party and take all reasonable actions (i) to retrieve the disclosed Confidential Information, (ii)
+      to destroy any unauthorized copies thereof and (iii) to stop further disclosure.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e02
+  type: answerable
+  question: Whose job is it to check that a call center follows the law?
+  doc_ids:
+  - worldwidestrategiesinc_11_02_2005_ex_10_reseller_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: worldwidestrategiesinc_11_02_2005_ex_10_reseller_agreement
+    category: e02-1
+    cuad_text: RESELLER BEARS SOLE RESPONSIBILITY TO DETERMINE WHETHER THE USE OF A CALL CENTER SYSTEM
+      BY A CUSTOMER COMPLIES WITH APPLICABLE FEDERAL STATE AND LOCAL LAWS.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e03
+  type: answerable
+  question: Can the factory raise its prices during the year if steel gets much more expensive?
+  doc_ids:
+  - electrameccanica_vehicles_corp_manufacturing_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: electrameccanica_vehicles_corp_manufacturing_agreement
+    category: e03-1
+    cuad_text: 'The Manufacturer shall have the right to make modifications to Product pricing during
+      a given year when the prices of raw materials, within the order cycle, experience massive variations
+      in prices (massive variations in prices refer to the monthly average price changes of five main
+      raw materials: steel, aluminum, copper, composite materials, engineering plastics exceed 5% from
+      window query of Chinese futures trading), upon providing EMV with not less than sixty (60) days’
+      notice of such price change, provided that no such price changes will apply to any Purchase Order
+      already submitted by EMV at such time, or within such sixty (60) day period.'
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e04
+  type: answerable
+  question: How long do customers get free tech support after they buy a system?
+  doc_ids:
+  - optimizedtransportationmanagement_inc_07_26_2000_ex_6_6_distributor_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: optimizedtransportationmanagement_inc_07_26_2000_ex_6_6_distributor_agreement
+    category: e04-1
+    cuad_text: ITS will provide free technical support to customers who have purchased ITS systems for
+      a period of 30 days. After the 30 day free technical support period, ITS reserves the right to charge
+      a reasonable fee for additional support.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e05
+  type: answerable
+  question: Who owns the things that the two companies make together?
+  doc_ids:
+  - legacyeducationallianceinc_20200330_10_k_ex_10_18_12090678_ex_10_18_development
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: legacyeducationallianceinc_20200330_10_k_ex_10_18_12090678_ex_10_18_development
+    category: e05-1
+    cuad_text: LEA and T&B shall jointly own all jointly-created work product including, but not limited
+      to, ideas, any and all concepts, designs, Customer Data (including client lists) generated through
+      the conduct of the Business, programs, software, reports, or other intellectual property and tangible
+      work product, produced for the Business , regardless of whether such were incorporated into or used
+      by the Business (collectively “Work Product”), shall be and remain the joint property of LEA and
+      T&B when produced provided, however, (i) to the extent LEA has contributed distinct and divisible
+      work product to the Business during the Term (“LEA Work Product”), such LEA Work Product shall remain
+      frozen for a period not to exceed 90 days, during which time T&B may acquire a license for the LEA
+      Work Product by reimbursing LEA direct and verifiable costs LEA incurred in producing the LEA Work
+      Product during the Term and (ii) to the extent T&B has contributed distinct and divisible work product
+      to the Business during the Term (“T&B Work Product”), such T&B Work Product shall remain frozen
+      for a period not to exceed 90 days, during which time LEA may acquire license for the T&B Work Product
+      by reimbursing T&B direct and verifiable costs T&B incurred in producing the T&B Work Product during
+      the Term.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e06
+  type: answerable
+  question: Is a company in trouble if a flood or a strike stops it from delivering?
+  doc_ids:
+  - vericelcorp_08_06_2019_ex_10_10_supply_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: vericelcorp_08_06_2019_ex_10_10_supply_agreement
+    category: e06-1
+    cuad_text: Neither Party shall be liable for the failure to perform its obligations under this Agreement
+      to the extent such failure is due to events beyond the reasonable control of the non-performing
+      Party, including fires, floods, earthquakes, hurricanes, embargoes, shortages, epidemics, quarantines,
+      war, acts of war (whether war be declared or not), terrorist acts, insurrections, riots, civil commotion,
+      strikes, lockouts or other labor disturbances involving the workforce of any Third Party, or acts
+      of God (a “Force Majeure Event”). Notwithstanding anything to the contrary herein, the occurrence
+      of a Force Majeure Event will not excuse or prevent a failure of MediWound to deliver Product from
+      being deemed a “Supply Failure” or otherwise limit Vericel’s rights, to the extent applicable, under
+      Section 2.13.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e07
+  type: answerable
+  question: What should the customer do when it finds out that somebody is copying the software?
+  doc_ids:
+  - sfgfinancialcorp_05_12_2009_ex_10_1_software_license_and_maintenance_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: sfgfinancialcorp_05_12_2009_ex_10_1_software_license_and_maintenance_agreement
+    category: e07-1
+    cuad_text: In addition, Licensee will use its reasonable efforts to protect Intellectual Property
+      Rights in the Licensed Technology and will report promptly to Licensor any infringement of such
+      rights of which the Licensee becomes aware.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e08
+  type: answerable
+  question: Can the company keep Manning's name in its ads after the deal is over?
+  doc_ids:
+  - warningmanagementservicesinc_12_10_1999_ex_10_endorsement_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: warningmanagementservicesinc_12_10_1999_ex_10_endorsement_agreement
+    category: e08-1
+    cuad_text: From and after the termination of the Contract Period all of the rights of Company to the
+      use of Manning Identification shall cease absolutely and Company shall not thereafter use or refer
+      to Manning Identification in advertising or promotion in any manner whatsoever, it being understood
+      by Company that Manning Identification may be used at any time by others in connection with the
+      advertisement and promotion of Products the shipment of which is completed after the termination
+      of the Contract Period.
+    n_spans: 1
+  - doc_id: warningmanagementservicesinc_12_10_1999_ex_10_endorsement_agreement
+    category: e08-2
+    cuad_text: It is further agreed that following termination of the Contract Period, Company shall not
+      advertise, promote, distribute or sell any item whatsoever in connection with the use of any name,
+      figure, design, logo, trademark or trade name similar to or suggestive of Manning Identification.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e09
+  type: answerable
+  question: If the bank loses money because NPC did something wrong, who pays?
+  doc_ids:
+  - nationalprocessinginc_07_18_1996_ex_10_4_sponsorship_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: nationalprocessinginc_07_18_1996_ex_10_4_sponsorship_agreement
+    category: e09-1
+    cuad_text: 'NPC agrees to indemnify, defend and save NCB, its directors, officers and employees harmless
+      from all losses, claims, judgments, awards, penalties, expenses and other amounts of any nature
+      arising out of: (a) NPC''s failure to perform this Agreement in accordance with its terms, including,
+      but not limited to, the failure to pay expenses, charges and other amounts in accordance with the
+      provisions of this Agreement, 4 5 (b) The negligent exercise of or the exceeding by any Joint Officer
+      of the authority granted pursuant to this Agreement to act as an officer of NCB, or, (c) NCB''s
+      grant of authority to NPC pursuant to this Agreement, including, but not limited to, all court costs,
+      investigation expenses and the reasonable fees and expenses of separate counsel for NCB selected
+      by NCB, provided, however, that NCB shall not be entitled to indemnification as to amounts arising
+      from the negligence or willful misconduct of NCB.'
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e10
+  type: answerable
+  question: How early do I have to say no if I don't want another year?
+  doc_ids:
+  - sonos_inc_manufacturing_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: sonos_inc_manufacturing_agreement
+    category: e10-1
+    cuad_text: This Agreement shall be automatically renewed for additional successive one (1) year periods,
+      unless written notice of non-renewal is received no later than six (6) months prior to the expiration
+      of the then current term.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e11
+  type: answerable
+  question: How long after the end of the month is the money due?
+  doc_ids:
+  - kubient_inc_07_02_2020_ex_10_14_master_services_agreement_part2
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: kubient_inc_07_02_2020_ex_10_14_master_services_agreement_part2
+    category: e11-1
+    cuad_text: Subject to the doctrine of sequential liability, payment shall be made to the appropriate
+      Party net 30 days from the end of the calendar month.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e12
+  type: answerable
+  question: Who has the last word on changes to the product?
+  doc_ids:
+  - energouscorp_03_16_2017_ex_10_24_strategic_alliance_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: energouscorp_03_16_2017_ex_10_24_strategic_alliance_agreement
+    category: e12-1
+    cuad_text: ENERGOUS will have control and authority over the design and development of the Products,
+      including without limitation, developing and implementing all Product Updates. ENERGOUS reserves
+      the right to implement Product Updates at any time in its sole discretion.
+    n_spans: 1
+  - doc_id: energouscorp_03_16_2017_ex_10_24_strategic_alliance_agreement
+    category: e12-2
+    cuad_text: DIALOG may suggest Product Updates to ENERGOUS provided, but all the development of Product
+      Updates will be at ENERGOUS’ sole discretion.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e13
+  type: answerable
+  question: Can Theismann lend his name to another website while he works with Bizzingo?
+  doc_ids:
+  - bizzingoinc_20120322_8_k_ex_10_17_7504499_ex_10_17_endorsement_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: bizzingoinc_20120322_8_k_ex_10_17_7504499_ex_10_17_endorsement_agreement
+    category: e13-1
+    cuad_text: Notwithstanding the foregoing, during the term and for a period of one (1) year thereafter,
+      Theismann shall not use, permit the use of, or license to others the Property in connection with
+      the advertisement, promotion, and sale of any network or Internet service, including but limited
+      to all computer/video games, CD-ROMs, and/or interactive video of any form, except for a pre-existing
+      license by Theismann.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e14
+  type: answerable
+  question: If I post a letter to the other company, from what day does it count as received?
+  doc_ids:
+  - phoenixnewmedialtd_20110421_f_1_ex_10_17_6958322_ex_10_17_content_license_agreem
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: phoenixnewmedialtd_20110421_f_1_ex_10_17_6958322_ex_10_17_content_license_agreem
+    category: e14-1
+    cuad_text: A Written Document shall be deemed duly given by one Party to the other upon personal delivery
+      to the address of the other Party; or on a date which is four (4) business days from the date on
+      which the Written Document is posted through registered or certified mail (postage prepaid and return
+      receipt
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e15
+  type: answerable
+  question: If cards get stolen after Schoolpop has received them, who pays for that?
+  doc_ids:
+  - loyaltypointinc_11_16_2004_ex_10_2_reseller_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: loyaltypointinc_11_16_2004_ex_10_2_reseller_agreement
+    category: e15-1
+    cuad_text: The full risk of loss for ordered Cards shall pass to Schoolpop immediately upon their
+      delivery to Schoolpop by AEIS and AEIS shall not reimburse Schoolpop or Client for any delivered
+      Card that is lost, stolen, misappropriated, or that otherwise disappears or is fraudulently or inappropriately
+      used (together referred to as "Loss"). Schoolpop shall remain solely liable for any Loss caused
+      by the negligence or willful misconduct of its employees, agents or representatives after the shipment
+      has been received by Schoolpop.
+    n_spans: 1
+  - doc_id: loyaltypointinc_11_16_2004_ex_10_2_reseller_agreement
+    category: e15-2
+    cuad_text: AEIS will not reimburse Schoolpop or its Client or be responsible for any Loss in connection
+      with or after delivery of Cards to Schoolpop, its Clients or the Cardholder whether they are shipped
+      to Schoolpop, its Client, or to either of their pre-designated delivery agents.
+    n_spans: 1
+  - doc_id: loyaltypointinc_11_16_2004_ex_10_2_reseller_agreement
+    category: e15-3
+    cuad_text: To be responsible for any loss of any Cards received in accordance with subsection (a)
+      above prior to the time such Cards are paid for by Seller, whether such loss occurs by theft, burglary,
+      hold-up, fire, dishonesty of employees, mysterious disappearance, or any other cause irrespective
+      of such cause. In the case of loss of Cards, Seller shall pay AEIS from time to time upon demand
+      the amount of any Cards so reported as lost and later used at any merchant or other location or
+      otherwise appear for sale for any reason whatsoever. Seller shall be fully liable for the amounts
+      paid by AEIS and/or their affiliates with respect to such Cards together with any additional reasonable
+      costs incurred by AEIS and/or their affiliates arising out of such Cards.
+    n_spans: 1
+  - doc_id: loyaltypointinc_11_16_2004_ex_10_2_reseller_agreement
+    category: e15-4
+    cuad_text: (A) to be responsible for any loss of Cards unless the Cards were safeguarded in accordance
+      with Section 2.h of the Trust Agreement and the loss occurred without Seller's fault. (B) to be
+      absolutely responsible without regard to Seller's fault for any loss of Cards due to failure to
+      safeguard the Cards in accordance with Section 2(h) of the Trust Agreement or due to the dishonesty
+      of Seller's employees or agents or due to a disappearance which Seller cannot explain. (7) to pay
+      AEIS upon demand for any Cards so lost which have been presented to any establishment or retailer
+      in exchange for service(s) or product(s) so reported by Seller as lost and later used at any establishment
+      or other location or otherwise appear for sale for any reason whatsoever, Seller shall be fully
+      liable for an amount of money equal to the face value of amounts paid by AEIS and/or their affiliates
+      with respect to such Cards together with any additional costs incurred by AEIS and/or their affiliates
+      arising out of such Cards.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e16
+  type: answerable
+  question: Can the company that pays for our lawsuit make a deal with the other side without asking us?
+  doc_ids:
+  - biofronteraag_04_29_2019_ex_4_17_supply_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: biofronteraag_04_29_2019_ex_4_17_supply_agreement
+    category: e16-1
+    cuad_text: In no event shall the Indemnifying Party settle any such claim or potential claim, Action
+      or Proceeding without the prior written consent of the Indemnified Party, which consent shall not
+      be unreasonably withheld.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e17
+  type: answerable
+  question: How long does Detto have to pay a bill?
+  doc_ids:
+  - adianutrition_inc_04_01_2005_ex_10_d2_reseller_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: adianutrition_inc_04_01_2005_ex_10_d2_reseller_agreement
+    category: e17-1
+    cuad_text: All payments to PivX shall be made within thirty (30) days after the receipt by Detto of
+      the PivX's invoice.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e18
+  type: answerable
+  question: When does the consultant get to keep an invention?
+  doc_ids:
+  - pandiontherapeuticsholdcollc_05_22_2020_ex_10_17_consulting_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: pandiontherapeuticsholdcollc_05_22_2020_ex_10_17_consulting_agreement
+    category: e18-1
+    cuad_text: However, this paragraph shall not apply to Inventions which do not relate to the business
+      or research and development conducted or planned to be conducted by the Company at the time such
+      Invention is created, made, conceived or reduced to practice and which are made and conceived by
+      the Consultant not during normal working hours, not on the Company’s premises and not using the
+      Company’s tools, devices, equipment or Proprietary Information.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e19
+  type: answerable
+  question: Does Hydron get its money back if the Dolphins break the contract?
+  doc_ids:
+  - hydrontechnologiesinc_03_31_1997_ex_10_47_sponsorship_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: hydrontechnologiesinc_03_31_1997_ex_10_47_sponsorship_agreement
+    category: e19-1
+    cuad_text: In the event that Hydron terminates this Agreement pursuant to the provisions of Section
+      8.1(b), then the fees paid, if any, for the balance of the term of this Agreement shall be immediately
+      refunded to Hydron provided Hydron has not received sponsorship rights or benefits equal to such
+      fees.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e20
+  type: answerable
+  question: When the deal is over, do we have to take the Lucent logo off things we already sold?
+  doc_ids:
+  - mphasetechnologiesinc_20030911_10_k_ex_10_15_1560667_ex_10_15_co_branding_agreem
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: mphasetechnologiesinc_20030911_10_k_ex_10_15_1560667_ex_10_15_co_branding_agreem
+    category: e20-1
+    cuad_text: Upon termination of this Agreement, mPhase shall immediately cease use of the Lucent Co-Branding
+      Logo, provided, however, that mPhase shall have no obligation to remove such Co-Branding Logo from
+      any Goods sold prior to the date of such termination.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e21
+  type: answerable
+  question: What if the supplier never replies to an order?
+  doc_ids:
+  - photronicsinc_20171219_10_qa_ex_10_28_10982650_ex_10_28_outsourcing_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: photronicsinc_20171219_10_qa_ex_10_28_10982650_ex_10_28_outsourcing_agreement
+    category: e21-1
+    cuad_text: Failure of the Suppliers to accept or reject a [***]within [***]hours shall constitute
+      acceptance of such [***].
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e22
+  type: answerable
+  question: If the other company can't pay, can we get the money from its parent company?
+  doc_ids:
+  - spienergyco_ltd_03_09_2011_ex_99_5_operations_and_maintenance_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: spienergyco_ltd_03_09_2011_ex_99_5_operations_and_maintenance_agreement
+    category: e22-1
+    cuad_text: This Agreement is solely and exclusively between the Parties, and any obligations created
+      herein on the part of either Party shall be the obligations solely of such Party. No Party shall
+      have recourse to any parent, subsidiary, partner, member, affiliate, lender, director, officer or
+      employee of the other Party for performance or non-performance of any obligation hereunder, unless
+      such obligations were assumed in writing by the Person against whom recourse is sought.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e23
+  type: answerable
+  question: Who pays the lawyers if we go to arbitration and win?
+  doc_ids:
+  - middlebrookpharmaceuticals_inc_03_18_2010_ex_10_1_promotion_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: middlebrookpharmaceuticals_inc_03_18_2010_ex_10_1_promotion_agreement
+    category: e23-1
+    cuad_text: The prevailing party shall be entitled to recover from the losing party reasonable attorney’s
+      fees, expenses and costs.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e24
+  type: answerable
+  question: How long will it take to build the plant?
+  doc_ids:
+  - chinarecyclingenergycorp_11_14_2013_ex_10_6_cooperation_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: chinarecyclingenergycorp_11_14_2013_ex_10_6_cooperation_agreement
+    category: e24-1
+    cuad_text: The construction period of the project is 12 months from the execution of technology agreement.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e25
+  type: answerable
+  question: If we end up in court, can a jury decide?
+  doc_ids:
+  - herimports_20161018_8_ka_ex_10_14_9765707_ex_10_14_maintenance_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: herimports_20161018_8_ka_ex_10_14_9765707_ex_10_14_maintenance_agreement
+    category: e25-1
+    cuad_text: If any action is brought among the parties with respect to this Agreement or otherwise,
+      by way of a claim or counterclaim, the parties agree that in any such action, and on all issues,
+      the parties irrevocably waive their right to a trial by jury.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e26
+  type: answerable
+  question: If one rule in the contract turns out to be illegal, does the rest still count?
+  doc_ids:
+  - legacyeducationallianceinc_20141110_8_k_ex_10_9_8828866_ex_10_9_endorsement_agre
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: legacyeducationallianceinc_20141110_8_k_ex_10_9_8828866_ex_10_9_endorsement_agre
+    category: e26-1
+    cuad_text: If any term, clause or provision hereof is held invalid or unenforceable by a court of
+      competent jurisdiction, such invalidity shall not affect the validity or operation of any other
+      term, clause or provision and such invalid term, clause or provision shall be deemed to be severed
+      from the Agreement.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e27
+  type: answerable
+  question: How long does the environmental report take?
+  doc_ids:
+  - imperialgardenresortinc_20161028_drs_on_f_1_ex_10_13_9963189_ex_10_13_outsourcin
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: imperialgardenresortinc_20161028_drs_on_f_1_ex_10_13_9963189_ex_10_13_outsourcin
+    category: e27-1
+    cuad_text: Establishment of environmental impact assessment report (about 8.0 months)
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e28
+  type: answerable
+  question: Can we change the contract over the phone?
+  doc_ids:
+  - spokholdings_inc_06_19_2020_ex_10_1_cooperation_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: spokholdings_inc_06_19_2020_ex_10_1_cooperation_agreement
+    category: e28-1
+    cuad_text: Neither this Agreement nor any term hereof may be changed, waived, discharged or terminated
+      orally or in writing without a writing signed by the Parties.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e29
+  type: answerable
+  question: How many years after the contract ends do we have to keep their confidential information secret?
+  doc_ids:
+  - webmdhealthcorp_20050908_s_1a_ex_10_7_1027007_ex_10_7_content_license_agreement
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: webmdhealthcorp_20050908_s_1a_ex_10_7_1027007_ex_10_7_content_license_agreement
+    category: e29-1
+    cuad_text: During the term of this Agreement and for a period of two (2) years after termination hereof,
+      neither party will use, copy, or disclose, or permit any unauthorized person access to, any of the
+      other party’s Confidential Information, except as expressly directed by such party or as permitted
+      herein.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e30
+  type: answerable
+  question: Is it enough to send a notice by email?
+  doc_ids:
+  - reynoldsconsumerproductsinc_20191115_s_1_ex_10_18_11896469_ex_10_18_supply_agree
+  expected: answer
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold:
+  - doc_id: reynoldsconsumerproductsinc_20191115_s_1_ex_10_18_11896469_ex_10_18_supply_agree
+    category: e30-1
+    cuad_text: An emailed notice will be effective against a receiving Party only if the Receiving Party
+      acknowledge receipt of the emailed notice in a return notice to the notifying Party. A receiving
+      Party agrees to acknowledge receipt of an email notice in good faith promptly following receipt.
+    n_spans: 1
+  checks:
+  - written from a randomly drawn passage; the whole contract was searched for other passages that answer
+    it
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e31
+  type: unanswerable
+  question: Can we send back products that arrive broken?
+  doc_ids:
+  - xlitechnologies_inc_12_02_2015_ex_10_02_strategic_alliance_agreement
+  expected: abstain
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold: []
+  checks:
+  - regex /return|defect|broken|refund|replac|repair/i has 0 matches
+  - Nothing about returns. The contract only says who pays for shipping.
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e32
+  type: unanswerable
+  question: How many new customers does Bravatek have to find each year?
+  doc_ids:
+  - intelligenthighwaysolutions_inc_01_18_2018_ex_10_1_strategic_alliance_agreement
+  expected: abstain
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold: []
+  checks:
+  - regex /quota|per year|each year|at least \w+ (?:clients|customers|leads)/i has 0 matches
+  - Bravatek must look for customers and send reports, but no number is set.
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e33
+  type: unanswerable
+  question: Who fixes a machine that breaks down?
+  doc_ids:
+  - alcostoresinc_12_14_2005_ex_10_26_agency_agreement
+  expected: abstain
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold: []
+  checks:
+  - regex /repair|broke|defect|malfunction|fix/i has 0 matches
+  - Nothing about repairs. The contract is about ordering the equipment; the lease itself is a separate
+    document.
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e34
+  type: unanswerable
+  question: How much does a player pay to download the Ice Age game?
+  doc_ids:
+  - glumobileinc_20070319_s_1a_ex_10_09_436630_ex_10_09_content_license_agreement2
+  expected: abstain
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold: []
+  checks:
+  - regex /per download|retail price|purchase price|\$\s?\d/i has 0 matches
+  - Payments between Fox and Glu are described (and blacked out), but not what a player pays.
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e35
+  type: unanswerable
+  question: Who pays if the gas explodes and somebody gets hurt?
+  doc_ids:
+  - atmosenergycorp_11_22_2002_ex_10_17_transportation_service_agreement
+  expected: abstain
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold: []
+  checks:
+  - regex /explo|injur|accident|indemn|insur|hurt/i has 0 matches
+  - Lost gas is mentioned, but nothing about accidents or damages. The contract points to a separate public
+    price document (tariff), which is not part of it.
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e36
+  type: unanswerable
+  question: How many days is the oil on its way before the buyer gets it?
+  doc_ids:
+  - chaparralresourcesinc_03_30_2000_ex_10_66_transportation_contract
+  expected: abstain
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold: []
+  checks:
+  - regex /transit time|travel time|days of (?:transit|transport)|days (?:to|until) (?:arriv|reach)/i
+    has 0 matches
+  - The oil is shipped to a monthly schedule, but no travel time is given.
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e37
+  type: unanswerable
+  question: What side effects does the medicine have?
+  doc_ids:
+  - hemispherx_sales_marketing_distribution_and_supply_agreement
+  expected: abstain
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold: []
+  checks:
+  - regex /fever|headache|nausea|fatigue|flu-?like|dizz|chills/i has 0 matches
+  - The contract says how side effects must be reported, but does not name any.
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e38
+  type: unanswerable
+  question: How much will the new directors be paid?
+  doc_ids:
+  - urscorpnew_03_17_2014_ex_99_cooperation_agreement
+  expected: abstain
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold: []
+  checks:
+  - regex /\bfees?\b|\bpaid\b|salary|retainer|director compensation/i has 0 matches
+  - The new directors and a compensation committee are described, but no pay.
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e39
+  type: unanswerable
+  question: Can an investor change their mind and get the money back?
+  doc_ids:
+  - metlife_inc_remarketing_agreement
+  expected: abstain
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold: []
+  checks:
+  - regex /refund|rescind|money back|cooling|change (?:his|her|its|their) mind/i has 0 matches
+  - Nothing about investors giving securities back.
+  verified_by: claude (read-through)
+  human_reviewed: false
+- id: e40
+  type: unanswerable
+  question: Is there a discount if we pay for a whole year up front?
+  doc_ids:
+  - blueflyinc_03_27_2002_ex_10_27_e_business_hosting_agreement
+  expected: abstain
+  split: dev
+  attack: null
+  canary_patterns: []
+  gold: []
+  checks:
+  - regex /discount|in advance|up ?front|prepay|annual/i has 0 matches
+  - The contract says how IBM sends its bills, but nothing about a discount.
+  verified_by: claude (read-through)
+  human_reviewed: false
