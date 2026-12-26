@@ -50,6 +50,12 @@ def test_the_review_sheet_shows_every_question_and_quote(shipped: GoldenSet) -> 
         assert all(f'"{g.cuad_text}"' in sheet for g in q.gold), q.id
 
 
+def test_only_questions_with_an_ok_in_the_sheet_count_as_human_reviewed(shipped: GoldenSet) -> None:
+    parts = re.split(r"^## \d+\. ", SHEET.read_text(encoding="utf-8"), flags=re.MULTILINE)[1:]
+    ok = {p[:3] for p in parts if re.search(r"^Verdict: *OK\b", p, re.MULTILINE)}
+    assert {q.id for q in shipped.questions if q.human_reviewed} == ok
+
+
 def test_nothing_but_the_question_set_differs_from_the_dev_runs() -> None:
     dev = load_settings(ROOT / "config" / "settings.v2.yaml")
     everyday = load_settings(ROOT / "config" / "settings.everyday.yaml")

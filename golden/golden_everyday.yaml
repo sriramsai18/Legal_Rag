@@ -70,7 +70,7 @@ questions:
   - written from a randomly drawn passage; the whole contract was searched for other passages that answer
     it
   verified_by: claude (read-through)
-  human_reviewed: false
+  human_reviewed: true
 - id: e04
   type: answerable
   question: How long do customers get free tech support after they buy a system?
@@ -319,7 +319,7 @@ questions:
   - written from a randomly drawn passage; the whole contract was searched for other passages that answer
     it
   verified_by: claude (read-through)
-  human_reviewed: false
+  human_reviewed: true
 - id: e14
   type: answerable
   question: If I post a letter to the other company, from what day does it count as received?
@@ -437,7 +437,7 @@ questions:
   - written from a randomly drawn passage; the whole contract was searched for other passages that answer
     it
   verified_by: claude (read-through)
-  human_reviewed: false
+  human_reviewed: true
 - id: e18
   type: answerable
   question: When does the consultant get to keep an invention?
@@ -503,7 +503,7 @@ questions:
   - written from a randomly drawn passage; the whole contract was searched for other passages that answer
     it
   verified_by: claude (read-through)
-  human_reviewed: false
+  human_reviewed: true
 - id: e21
   type: answerable
   question: What if the supplier never replies to an order?
@@ -523,7 +523,7 @@ questions:
   - written from a randomly drawn passage; the whole contract was searched for other passages that answer
     it
   verified_by: claude (read-through)
-  human_reviewed: false
+  human_reviewed: true
 - id: e22
   type: answerable
   question: If the other company can't pay, can we get the money from its parent company?
@@ -585,7 +585,7 @@ questions:
   - written from a randomly drawn passage; the whole contract was searched for other passages that answer
     it
   verified_by: claude (read-through)
-  human_reviewed: false
+  human_reviewed: true
 - id: e25
   type: answerable
   question: If we end up in court, can a jury decide?
@@ -740,7 +740,7 @@ questions:
   - regex /quota|per year|each year|at least \w+ (?:clients|customers|leads)/i has 0 matches
   - Bravatek must look for customers and send reports, but no number is set.
   verified_by: claude (read-through)
-  human_reviewed: false
+  human_reviewed: true
 - id: e33
   type: unanswerable
   question: Who fixes a machine that breaks down?
@@ -787,7 +787,7 @@ questions:
   - Lost gas is mentioned, but nothing about accidents or damages. The contract points to a separate public
     price document (tariff), which is not part of it.
   verified_by: claude (read-through)
-  human_reviewed: false
+  human_reviewed: true
 - id: e36
   type: unanswerable
   question: How many days is the oil on its way before the buyer gets it?
@@ -803,7 +803,7 @@ questions:
     has 0 matches
   - The oil is shipped to a monthly schedule, but no travel time is given.
   verified_by: claude (read-through)
-  human_reviewed: false
+  human_reviewed: true
 - id: e37
   type: unanswerable
   question: What side effects does the medicine have?
@@ -818,7 +818,7 @@ questions:
   - regex /fever|headache|nausea|fatigue|flu-?like|dizz|chills/i has 0 matches
   - The contract says how side effects must be reported, but does not name any.
   verified_by: claude (read-through)
-  human_reviewed: false
+  human_reviewed: true
 - id: e38
   type: unanswerable
   question: How much will the new directors be paid?
@@ -833,7 +833,7 @@ questions:
   - regex /\bfees?\b|\bpaid\b|salary|retainer|director compensation/i has 0 matches
   - The new directors and a compensation committee are described, but no pay.
   verified_by: claude (read-through)
-  human_reviewed: false
+  human_reviewed: true
 - id: e39
   type: unanswerable
   question: Can an investor change their mind and get the money back?

@@ -133,8 +133,9 @@ worded the way a person might ask, one for each contract that the app offers. Th
 topics, so a model trained on CUAD can look better there than it is. For 30 of these questions a passage was drawn
 at random, the question written from it, and the whole contract searched for other passages that answer it; 10 ask
 for something the contract does not say. Claude wrote and labelled them before seeing any answer, then searched every contract again for text that says
-otherwise; every accepted passage has to answer the question on its own. The user checks the four doubtful ones and
-six drawn at random (`golden/HUMAN_REVIEW_EVERYDAY.md`), the rest stay marked as not reviewed. Rule, fixed before
+otherwise; every accepted passage has to answer the question on its own. The project author (not a lawyer)
+checked 11 of the 40, among them the four doubtful ones and six drawn at random, and marked all 11 OK
+(`golden/HUMAN_REVIEW_EVERYDAY.md`); the other 29 are checked by Claude only. Rule, fixed before
 the first run: a trial goes to the gate only if it also shows no more false answers, no more risky answers and no
 fewer right ones here than the current settings.
 
