@@ -468,12 +468,12 @@ async function showExample() {
     view: "answer", docs: example.doc_ids, q: example.reply.question, result: example.reply, error: null, saved: true,
   });
 }
-async function playOpening() {
+async function playOpening(replace = !history.state) {
   turn += 1;
   await showExample();
   render();
   splash.open();
-  remember(!history.state);
+  remember(replace);
 }
 async function start() {
   const optional = (path) => call(path).catch(() => null);
@@ -492,13 +492,15 @@ async function start() {
   if (letters) splash = createSplash(document.getElementById("splash"), letters);
   document.querySelector(".brand").addEventListener("click", () => (splash ? playOpening() : open("start")));
   const view = Object.keys(HASH).find((v) => HASH[v] === location.hash);
-  if (history.state?.view) return restore(history.state);
-  if (view || !splash) {
+  // A reload of the first screen plays the opening again; anywhere else it keeps your place.
+  const first = splash && history.state?.view === "answer" && history.state.saved;
+  if (history.state?.view && !first) return restore(history.state);
+  if (!first && (view || !splash)) {
     state.view = view || "start";
     render();
     return remember(true);
   }
-  return playOpening();
+  return playOpening(true);
 }
 start().catch((error) => {
   fill(main, html`<div class="queue"><div><h1>Redletter could not start</h1><p class="intro">${error.message} Check the window in which you started the app, then reload this page.</p></div></div>`);
