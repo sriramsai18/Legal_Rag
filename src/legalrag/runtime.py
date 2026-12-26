@@ -6,12 +6,13 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from legalrag.cache.semantic import SemanticCache, make_fingerprint
-from legalrag.config import Settings
+from legalrag.config import RerankConfig, Settings, VerifierConfig
 from legalrag.generation.llm_client import OpenAICompatibleClient
 from legalrag.generation.prompts import PROMPT_VERSION
 from legalrag.generation.structured import ANSWER_PROMPTS
 from legalrag.generation.verified import CHECKS_VERSION, Stage3
 from legalrag.ingest.download_cuad import read_manifest
+from legalrag.library import load_library
 from legalrag.pipeline import load_retriever
 from legalrag.retrieval.dense import Embedder, build_embedder
 from legalrag.retrieval.index import META_FILE, IndexMeta
@@ -25,6 +26,20 @@ if TYPE_CHECKING:
     from legalrag.service import AskService
 
 
+JUDGE_TOKENS = 352  # as in training/train_checker.py
+
+
+def judge_config(cfg: VerifierConfig) -> RerankConfig:
+    """The trained judge scores (question, text) pairs, so it runs on the reranker's code."""
+    return RerankConfig(
+        model_name=cfg.judge_model,
+        max_length=JUDGE_TOKENS,
+        batch_size=cfg.batch_size,
+        device=cfg.device,
+        offline=cfg.offline,
+    )
+
+
 def build_stage3(settings: Settings) -> Stage3:
     return Stage3(
         reranker=CrossEncoderReranker(settings.rerank),
@@ -32,6 +47,9 @@ def build_stage3(settings: Settings) -> Stage3:
         rerank=settings.rerank,
         verify=settings.verifier,
         answer=settings.answer,
+        judge=CrossEncoderReranker(judge_config(settings.verifier))
+        if settings.verifier.judge_model
+        else None,
     )
 
 
@@ -102,4 +120,5 @@ def build_service(settings: Settings, use_cache: bool = True) -> AskService:
         ReviewQueue(settings.review_path),
         Tracer(settings.trace_dir),
         config_id=fingerprint[:12],
+        library=load_library(settings.serve.library) if settings.serve.library else None,
     )

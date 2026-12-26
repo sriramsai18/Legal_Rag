@@ -1,12 +1,13 @@
-# legal-rag: citation-verified legal RAG over CUAD
+# Redletter: answers about contracts, in the contract's own words
+
+![An answer in red, pointing at the same words on the contract's page](docs/redletter.png)
 
 Answers questions about public commercial contracts with verifiable citations, and abstains with
 "Insufficient evidence in indexed corpus" when the retrieved text does not support an answer.
 This is "citation-verified with abstention", not "zero hallucination": the error rate is measured
 (Stage 2) and reported, never assumed.
 
-**Status: Stages 1 to 6 and 8 are built. The UI (Stage 7) is next. The held-out test split has never
-been run** (Stage 9), so every number here comes from splits that were used to choose settings.
+**Status: Stages 1 to 8 are built. The held-out test split has never been run** (Stage 9), so every number here comes from splits that were used to choose settings.
 
 Current settings on golden set v2, `qwen2.5:3b` on a laptop, contracts not seen while tuning (gate split,
 101 questions, `reports/experiments/gate-rules-blend.md`):
@@ -311,14 +312,18 @@ dev winner to the gate and, only with `--promote`, switches to it. If `ollama pu
 behind the name, its digest differs and everything is measured again instead of replayed. Every heal that
 reaches the gate uses those questions once more, so new ones are needed after several rounds.
 
-**Trained checker (prepared, not trained yet).** 228 contracts that no golden set uses give about 45,000
-labelled pairs for a judge and 60,000 for a reranker; 39 more contracts measure them. `training/README.md`
-explains the Kaggle run. The models must win on dev and pass the gate like every other change.
+**Trained checker (connected, off by default).** 228 contracts that no golden set uses give about 45,000
+labelled pairs for a judge ("does this clause answer the question?") and 60,000 for a reranker; 39 more
+contracts measure them. Both were trained on Kaggle; `training/README.md` has the steps and the scores. The
+trial group `checker` compares four ways to use them. They must win on dev and pass the gate like every other
+change. Settings name a model with the start of its weights' SHA-256 (`checker/judge@4e6077c3`), and other
+weights in that folder are refused, so results of two trainings cannot be mixed.
 
 ## Stage 6: workflow and API
 
 `legalrag serve` runs the verified pipeline as a LangGraph workflow behind a FastAPI app on
-`127.0.0.1:8000` (`/docs` lists the calls). Models stay loaded, and one question is answered at a time.
+`127.0.0.1:8000` (the app is at `/`, `/docs` lists the calls). Models stay loaded, and one question is
+answered at a time.
 
 ```
 lookup --hit-> answer from the cache
@@ -337,6 +342,28 @@ compose --withheld-> escalate (review queue)
 * The API has no accounts. It listens on this machine only and refuses unknown `Host` headers.
 * LangChain's cloud tracing is switched off in code, whatever the environment says.
 
+## Stage 7: the app
+
+`.\tasks.ps1 serve -V2` starts Redletter on `http://127.0.0.1:8000` and opens it. It needs Ollama with
+`qwen2.5:3b`, and the prepared contracts in `data_v2/`.
+
+![Two contracts compared, each with its own quote and page](docs/redletter-compare.png)
+
+* **Red means the contract's own words.** Every answer is a quote, marked on the page it comes from.
+  Anything the app says itself, including "No clear answer", is never red.
+* **It can refuse.** A comparison with evidence for only one contract shows neither side, and offers to ask
+  about that one alone. Questions with a near miss wait under "Questions to check" for a person.
+* **Only prepared contracts.** The app lists the 40 contracts in `config/library.yaml`, all from the dev split,
+  so nobody can ask about a gate or test contract by accident (a test checks this). A new contract must
+  be loaded first (`legalrag ingest`). The model needs no training for that. Scanned PDFs do not work, and
+  only English business contracts have been measured.
+* **The numbers under "How it works"** come from the recorded gate run. They are hidden if the settings or
+  the model are not the ones that were measured.
+* **First answer:** the example shown at the start is a saved, real answer (`legalrag opening` makes it again).
+  All other questions are answered live.
+* **No build step and nothing from the internet:** plain HTML, CSS and JavaScript in `src/legalrag/ui`, fonts
+  included (SIL OFL), and a content policy that blocks inline code and other sites.
+
 ## Stage 8: traces, CI and Docker
 
 * **Traces:** one JSON line per question in `<data_dir>/traces/` (git-ignored): time per step, statements
@@ -345,7 +372,7 @@ compose --withheld-> escalate (review queue)
 * **CI** (`.github/workflows/ci.yml`): lint, types, tests, a check of the golden set, and
   `legalrag verify-promotions`, which fails if a promoted setting has no recorded pass on the gate split.
   CI has no GPU, so it does not measure answers; `legalrag monitor` does that locally.
-* **Docker:** `docker compose up --build` runs the API as a non-root user on a read-only file system, with
+* **Docker:** `docker compose up --build` runs the app as a non-root user on a read-only file system, with
   CPU PyTorch. Ollama, the contracts and the model weights stay outside the image.
 
 ## Known limitations

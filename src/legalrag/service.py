@@ -18,6 +18,7 @@ from legalrag.errors import ConfigError, LegalRagError, ScopeRequiredError, Unkn
 from legalrag.generation.answer import AnswerResult
 from legalrag.generation.prompts import ABSTENTION_TEXT
 from legalrag.ingest.canonical import WordIndex, load_canonical
+from legalrag.library import LibraryEntry
 from legalrag.review import ReviewQueue
 from legalrag.schemas import Box, CanonicalDoc
 from legalrag.verify.quotes import locate_quote
@@ -101,11 +102,17 @@ class AskService:
         tracer: Tracer,
         config_id: str = "",
         max_wait_s: float = 60.0,
+        library: Sequence[LibraryEntry] | None = None,
     ) -> None:
         if parts.escalate is not None:
             raise ConfigError("the service sets up escalation itself")
         self._titles = parts.titles
-        self._known = set(parts.retriever.doc_ids)
+        indexed = set(parts.retriever.doc_ids)
+        self._library = {e.doc_id: e for e in library} if library is not None else None
+        if self._library is not None and (missing := sorted(set(self._library) - indexed)):
+            raise ConfigError(f"in the library but not indexed: {', '.join(missing)}")
+        # A contract outside the library does not exist for the app, whatever the caller sends.
+        self._known = indexed if self._library is None else set(self._library)
         self._canonical_dir = canonical_dir
         self.reviews = reviews
         self._tracer = tracer
@@ -123,6 +130,15 @@ class AskService:
     @property
     def contracts(self) -> dict[str, str]:
         return {doc_id: self._titles.get(doc_id, doc_id) for doc_id in sorted(self._known)}
+
+    @property
+    def library(self) -> list[LibraryEntry]:
+        if self._library is not None:
+            return list(self._library.values())
+        return [
+            LibraryEntry(doc_id=d, company=t, kind="Contract", pages=len(self.document(d).pages))
+            for d, t in self.contracts.items()
+        ]
 
     def document(self, doc_id: str) -> CanonicalDoc:
         return self._document(doc_id)[0]

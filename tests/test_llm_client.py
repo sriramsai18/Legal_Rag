@@ -10,6 +10,7 @@ from legalrag.errors import ConfigError, LLMError
 from legalrag.generation.llm_client import (
     _UNLOAD_EVERY,
     OpenAICompatibleClient,
+    server_url,
     strip_reasoning,
 )
 
@@ -210,3 +211,9 @@ def test_a_failed_unload_does_not_fail_the_question() -> None:
     cfg = LLMConfig(base_url="http://localhost:11434/v1", model="m")
     client = OpenAICompatibleClient(cfg, transport=httpx.MockTransport(handler))
     assert all(client.complete(MESSAGES).text == "answer [C1]" for _ in range(_UNLOAD_EVERY))
+
+
+def test_windows_connects_by_number_so_that_no_time_is_lost() -> None:
+    assert server_url("http://localhost:11434/v1/", "win32") == "http://127.0.0.1:11434/v1"
+    assert server_url("http://localhost:11434/v1", "linux") == "http://localhost:11434/v1"
+    assert server_url("https://api.example.com/v1", "win32") == "https://api.example.com/v1"

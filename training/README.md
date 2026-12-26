@@ -44,6 +44,13 @@ Expand-Archive "$HOME\Downloads\checker_models.zip" "$env:LOCALAPPDATA\legal-rag
 ```
 That folder is outside OneDrive on purpose. Each model has a `report.json` with its scores.
 
+`.\tasks.ps1 doctor` then lists both models with the names that the settings use, such as
+`checker/judge@4e6077c3`. The part after `@` belongs to these weights: after a new training, put the new names
+into the `checker` trials in `config/experiments.yaml`. Then compare them on dev:
+```powershell
+.\tasks.ps1 experiment -V2 -Group checker
+```
+
 ## If something goes wrong
 
 | message | what to do |
@@ -63,6 +70,20 @@ That folder is outside OneDrive on purpose. Each model has a `report.json` with 
   training and not at all in the scores.
 * The best epoch is chosen on the check part, so its scores are slightly too good. They do not decide
   anything: a trained model must still win on dev and pass the gate like every other change.
+
+## Result of the first run
+
+Measured on contracts that were never trained on. The last column has only 22 questions, so it is rough.
+
+| | known topics (348 questions) | topics never trained (22 questions) |
+|---|---|---|
+| reranker, right clause found first | 37% before, 68% after | |
+| reranker, mean reciprocal rank | 0.523 before, 0.776 after | 0.807 before, **0.666 after** |
+| judge, average precision | 0.926 | 0.883 |
+
+The reranker got much better at the kinds of question it was trained on, and worse at others. The judge at
+probability 0.9 keeps 76% of the right pairs and lets 1.4% of the wrong ones through. Neither is used by the
+app yet: each must first win on dev and pass the gate.
 
 ## Rules that keep the evaluation honest
 

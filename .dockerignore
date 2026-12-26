@@ -6,4 +6,6 @@
 !src
 !config
 !golden
+!reports/experiments/gate.jsonl
+!reports/experiments/models.json
 **/__pycache__

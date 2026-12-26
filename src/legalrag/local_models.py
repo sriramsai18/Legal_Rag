@@ -10,6 +10,7 @@ stores tensor shapes (safetensors, GGUF) and a labelled estimate otherwise.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -391,8 +392,28 @@ def scan_hf_cache(cache: Path) -> list[LocalModel]:
     return models
 
 
+def own_models_dir() -> Path:
+    """Models trained for this project. Outside the repo: large, and OneDrive would sync them."""
+    if os.environ.get("LEGALRAG_MODELS"):
+        return Path(os.environ["LEGALRAG_MODELS"])
+    data = os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share"
+    return Path(data) / "legal-rag" / "models"
+
+
+def weights_id(folder: Path) -> str:
+    """The first 8 characters of the SHA-256 of the weights."""
+    with (folder / "model.safetensors").open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()[:8]
+
+
 def resolve_local_model(name: str, extra_cache_dirs: Sequence[Path] = ()) -> Path | None:
-    """Find ``name`` (repo id or directory) on disk, or None. Used for offline loading."""
+    """Find ``name`` (repo id or directory) on disk, or None. Used for offline loading.
+
+    ``folder@weights`` is a model of our own; the part after "@" is checked when it is loaded.
+    """
+    if "@" in name:
+        own = own_models_dir() / name.partition("@")[0]
+        return own if own.is_dir() else None
     direct = Path(name).expanduser()
     if direct.is_dir():
         return direct

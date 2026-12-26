@@ -124,9 +124,17 @@ _NUMBERING_RE = re.compile(
 )
 
 
+JUDGE_CHARS = 1200  # the longest clause the judge was trained on
+
+
 def without_number(text: str) -> str:
     """The clause without its leading number: "13. Neither Party ..." confuses a small judge."""
     return _NUMBERING_RE.sub("", text, count=1)
+
+
+def for_judge(text: str) -> str:
+    """How a clause reaches the trained judge, in training and in the app: one line, no number."""
+    return without_number(" ".join(text.split()))[:JUDGE_CHARS]
 
 
 def complete_list(source: str, quote: str) -> str | None:

@@ -145,6 +145,7 @@ ollama pull gemma3:4b                         # about 3.3 GB, once
 .\tasks.ps1 experiment -V2 -Group rewrite
 .\tasks.ps1 experiment -V2 -Group rank        # stop the reranker burying clauses that search found
 .\tasks.ps1 experiment -V2 -Group checks      # rules in code, alone and with better ranking
+.\tasks.ps1 experiment -V2 -Group checker     # the two models trained on Kaggle (training\README.md)
 .\tasks.ps1 experiment -V2 -Group chunks      # embeds all contracts again for each trial
 ```
 A trial that says `WIN on dev` gets **one** run on the gate questions, and only a pass can be promoted. They
@@ -160,15 +161,15 @@ To train the clause checker on Kaggle, follow `training\README.md`.
 Reports land in `reports\experiments\<group>.md`. Stop with Ctrl+C at any time: finished trials and
 LLM replies are kept, so the same command continues. Run one command at a time.
 
-## Stage 6 and 8: API, monitoring, Docker
+## Stages 6 to 8: the app, monitoring, Docker
 
 ```powershell
 .\tasks.ps1 setup                       # once: installs LangGraph and FastAPI
-.\tasks.ps1 serve -V2                   # wait for "Uvicorn running", then open http://127.0.0.1:8000/docs
+.\tasks.ps1 serve -V2                   # starts Redletter and opens it (about 30 s); Ollama must be running
 .\tasks.ps1 reviews -V2                 # questions it refused although a clause came close
 .\tasks.ps1 monitor -V2                 # 24 questions asked again; exit code 1 after a drop
 .\tasks.ps1 heal -V2                    # monitor, then trials and gate if the quality dropped
-docker compose up --build               # the same API in a container; Ollama must be running
+docker compose up --build               # the same app in a container: http://localhost:8000
 ```
 
 ## Stage 3: runbook

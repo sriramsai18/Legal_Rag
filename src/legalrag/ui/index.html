@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redletter</title>
+<meta name="description" content="Ask a contract. Get the exact clause, or a clear no.">
+<link rel="icon" href="/ui/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/ui/app.css">
+<script type="module" src="/ui/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <button class="brand" title="Play the opening again">Redletter</button>
+  <nav aria-label="Main">
+    <button class="link" data-go="start" id="nav-ask">Ask</button>
+    <button class="link" data-go="check" id="nav-check">Questions to check<span class="count" id="count" hidden></span></button>
+    <button class="link" data-go="how" id="nav-how">How it works</button>
+  </nav>
+</header>
+<main id="main"><noscript>Redletter needs JavaScript.</noscript></main>
+<div id="splash" hidden tabindex="-1">
+  <div class="track"><div class="stage">
+    <canvas aria-hidden="true"></canvas>
+    <h1 aria-label="Redletter"><span aria-hidden="true">Red</span><span aria-hidden="true">letter</span></h1>
+    <p class="line">Ask a contract. Get the exact clause, or a clear no.</p>
+    <p class="cue">Scroll, or <button>open the app</button></p>
+  </div></div>
+</div>
+</body>
+</html>

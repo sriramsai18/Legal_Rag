@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from legalrag.errors import ConfigError
 
@@ -76,11 +76,22 @@ class VerifierConfig(BaseModel):
     # Other LLMs on the same server that must all agree, separated by commas; empty = off.
     second_model: str = ""
     check_subject: bool = False  # rules: the clause must mention what the question is about
+    # A model trained for this one question: does the clause answer it? "checker/judge@4e6077c3"
+    # names the folder and the start of the weights' SHA-256. Empty = off. With check_relevance
+    # both must agree; without it, this model replaces the LLM's check.
+    judge_model: str = ""
+    judge_min: float = Field(default=0.0, ge=0, lt=1)  # probability it needs; no default on purpose
     window_chars: int = Field(default=600, ge=100)  # premise window; short premises suit NLI
     batch_size: int = Field(default=16, ge=1)
     max_length: int = Field(default=512, ge=64)
     device: str = "auto"
     offline: bool = False
+
+    @model_validator(mode="after")
+    def _judge_needs_a_limit(self) -> Self:
+        if bool(self.judge_model) != (self.judge_min > 0):
+            raise ValueError("set verifier.judge_model and verifier.judge_min together")
+        return self
 
     @property
     def second_models(self) -> list[str]:
@@ -127,6 +138,11 @@ class EvalConfig(BaseModel):
     judge: LLMConfig = LLMConfig(max_tokens=1500, timeout_s=300.0, max_retries=2)
 
 
+class ServeConfig(BaseModel):
+    # The contracts the app offers (config/library.yaml). Empty: everything that is indexed.
+    library: Path | None = None
+
+
 class Settings(BaseModel):
     paths: PathsConfig = PathsConfig()
     cuad: CuadConfig
@@ -139,6 +155,7 @@ class Settings(BaseModel):
     cache: CacheConfig = CacheConfig()
     llm: LLMConfig = LLMConfig()
     eval: EvalConfig = EvalConfig()
+    serve: ServeConfig = ServeConfig()
 
     @property
     def raw_dir(self) -> Path:

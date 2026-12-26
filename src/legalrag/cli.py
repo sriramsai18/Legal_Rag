@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import threading
 import time
+import webbrowser
 import zipfile
 from collections import Counter
 from dataclasses import replace
@@ -16,13 +18,14 @@ from typing import Any
 import httpx
 import yaml
 
+from legalrag.about import gate_result
 from legalrag.cache.semantic import (
     SemanticCache,
     clear_cache,
     closest_pairs,
 )
 from legalrag.config import Settings, load_settings, read_promotions
-from legalrag.doctor import run_doctor
+from legalrag.doctor import run_doctor, served_models
 from legalrag.errors import ConfigError, LegalRagError, LLMError
 from legalrag.eval import build_gate2
 from legalrag.eval.build_golden import build_golden, render_review
@@ -70,7 +73,7 @@ from legalrag.eval.report import write_report
 from legalrag.eval.runner import ALL_ARMS, STAGE3_ARMS, RunOptions, run_eval
 from legalrag.eval.similar import near_copies
 from legalrag.generation.answer import AnswerResult, answer_question
-from legalrag.generation.llm_client import OpenAICompatibleClient
+from legalrag.generation.llm_client import OpenAICompatibleClient, server_url
 from legalrag.generation.verified import answer_verified
 from legalrag.ingest.align_cuad import chunk_hits_gold, load_cuad
 from legalrag.ingest.download_cuad import (
@@ -87,7 +90,13 @@ from legalrag.local_models import models_to_json, render_table, scan_all
 from legalrag.pipeline import ingest_corpus, load_aligned_spans, load_retriever
 from legalrag.retrieval.dense import Embedder, build_embedder
 from legalrag.retrieval.index import META_FILE, IndexMeta
-from legalrag.runtime import answer_fingerprint, build_cache, build_stage3, second_clients
+from legalrag.runtime import (
+    JUDGE_TOKENS,
+    answer_fingerprint,
+    build_cache,
+    build_stage3,
+    second_clients,
+)
 from legalrag.schemas import RetrievalMode
 
 
@@ -116,8 +125,8 @@ def cmd_fetch_models(args: argparse.Namespace) -> int:
         return 2
     settings = _settings(args)
     for name in (settings.rerank.model_name, settings.verifier.model_name):
-        if Path(name).expanduser().is_dir():
-            print(f"{name}: local directory, nothing to fetch")
+        if "@" in name or Path(name).expanduser().is_dir():
+            print(f"{name}: a model of your own, nothing to fetch")
             continue
         print(f"fetching {name} ...")
         # weights + tokenizer only; the repos also hold several GB of ONNX/PyTorch duplicates
@@ -663,6 +672,7 @@ class _TrialRunner:
             plain,
             reranker=CachedReranker(plain.reranker, self._scores, config.rerank.max_length),
             verifier=CachedVerifier(plain.verifier, self._scores, config.verifier),
+            judge=CachedReranker(plain.judge, self._scores, JUDGE_TOKENS) if plain.judge else None,
             second=judges,
         )
         golden = split_only(self.golden, split, limit)
@@ -752,7 +762,7 @@ class _TrialRunner:
 def model_digest(base_url: str, model: str) -> str:
     """Fingerprint of the weights behind a model name on Ollama; "" for other servers."""
     try:
-        reply = httpx.get(f"{base_url.rstrip('/').removesuffix('/v1')}/api/tags", timeout=5.0)
+        reply = httpx.get(f"{server_url(base_url).removesuffix('/v1')}/api/tags", timeout=5.0)
         models = reply.json()["models"]
         return next((str(m["digest"]) for m in models if m["name"] == model), "")
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
@@ -994,11 +1004,11 @@ def cmd_rollback(args: argparse.Namespace) -> int:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
-    """Run the API on this machine. Models are loaded once, before the first request."""
+    """Run the app on this machine. Models are loaded once, before the first request."""
     try:
         import uvicorn
 
-        from legalrag.api import LOCAL_HOSTS, create_app
+        from legalrag.api import LOCAL_HOSTS, ModelState, create_app
         from legalrag.runtime import build_service
     except ImportError as exc:
         print(f"error: {exc}; run `uv sync --extra dev --extra dense --extra api`", file=sys.stderr)
@@ -1006,8 +1016,39 @@ def cmd_serve(args: argparse.Namespace) -> int:
     settings = _settings(args)
     service = build_service(settings, use_cache=not args.no_cache)
     pdfs = {e.doc_id: Path(e.pdf) for e in read_manifest(settings.manifest_path) if e.pdf}
-    app = create_app(service, pdfs, (*LOCAL_HOSTS, *args.allow_host))
+
+    def model_state() -> ModelState:
+        served = served_models(settings.llm)
+        if served is None:
+            return "not_running"
+        return "ready" if settings.llm.model in served else "model_missing"
+
+    app = create_app(
+        service, pdfs, (*LOCAL_HOSTS, *args.allow_host), model=settings.llm.model,
+        model_state=model_state,
+        result=gate_result(settings, Path(args.promoted), Path(args.gate_ledger)),
+    )  # fmt: skip
+    url = f"http://127.0.0.1:{args.port}"
+    print(f"Redletter is ready: {url}   (Ctrl+C stops it)", flush=True)
+    if args.open:
+        threading.Timer(1.0, webbrowser.open, (url,)).start()
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning" if args.quiet else "info")
+    return 0
+
+
+def cmd_opening(args: argparse.Namespace) -> int:
+    """Save the example answer and the letters that the app's opening shows."""
+    from legalrag.opening import write_opening
+    from legalrag.runtime import build_service
+
+    settings = _settings(args)
+    pdfs = {e.doc_id: Path(e.pdf) for e in read_manifest(settings.manifest_path) if e.pdf}
+    if args.doc_id not in pdfs:
+        raise ConfigError(f"no PDF for '{args.doc_id}'")
+    count = write_opening(
+        build_service(settings, use_cache=False), pdfs[args.doc_id], args.doc_id, args.question
+    )
+    print(f"saved the example answer and the {count} letters of its page")
     return 0
 
 
@@ -1226,13 +1267,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", default="data_checker")
     p.set_defaults(func=cmd_checker_data)
 
-    p = sub.add_parser("serve", parents=[common], help="run the HTTP API on this machine")
+    p = sub.add_parser("serve", parents=[common], help="run the app on this machine")
     p.add_argument("--host", default="127.0.0.1", help="keep the default unless in a container")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--allow-host", action="append", default=[], help="extra Host header to accept")
     p.add_argument("--no-cache", action="store_true", help="always compute the answer")
     p.add_argument("--quiet", action="store_true")
+    p.add_argument("--open", action="store_true", help="open the app in the browser")
+    p.add_argument("--promoted", default="config/promoted.yaml")
+    p.add_argument("--gate-ledger", default="reports/experiments/gate.jsonl")
     p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser("opening", parents=[common], help="save the example the app opens with")
+    p.add_argument("--doc-id", default="loyaltypointinc_11_16_2004_ex_10_2_reseller_agreement")
+    p.add_argument(
+        "--question",
+        default="Is consent needed to assign this agreement or transfer rights under it?",
+    )
+    p.set_defaults(func=cmd_opening)
 
     p = sub.add_parser("reviews", parents=[common], help="questions passed on to a person")
     p.add_argument("--all", action="store_true", help="include the decided ones")

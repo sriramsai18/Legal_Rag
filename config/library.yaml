@@ -1,0 +1,204 @@
+# The contracts that the app offers, with names a person can read (CUAD titles are file names).
+# Only contracts of the dev split belong here: the test contracts must stay unseen until the one
+# final test run. tests/test_ui.py checks that. "year" is the year of the filing, where CUAD has it.
+contracts:
+- doc_id: adianutrition_inc_04_01_2005_ex_10_d2_reseller_agreement
+  company: Adia Nutrition
+  kind: Reseller agreement
+  year: 2005
+  pages: 5
+- doc_id: alcostoresinc_12_14_2005_ex_10_26_agency_agreement
+  company: ALCO Stores
+  kind: Agency agreement
+  year: 2005
+  pages: 3
+- doc_id: atmosenergycorp_11_22_2002_ex_10_17_transportation_service_agreement
+  company: Atmos Energy
+  kind: Transportation service agreement
+  year: 2002
+  pages: 6
+- doc_id: azulsa_20170303_f_1a_ex_10_3_9943903_ex_10_3_maintenance_agreement2
+  company: Azul
+  kind: Maintenance agreement, amendment
+  year: 2017
+  pages: 9
+- doc_id: biofronteraag_04_29_2019_ex_4_17_supply_agreement
+  company: Biofrontera
+  kind: Supply agreement
+  year: 2019
+  pages: 25
+- doc_id: bizzingoinc_20120322_8_k_ex_10_17_7504499_ex_10_17_endorsement_agreement
+  company: Bizzingo
+  kind: Endorsement agreement
+  year: 2012
+  pages: 11
+- doc_id: blueflyinc_03_27_2002_ex_10_27_e_business_hosting_agreement
+  company: Bluefly
+  kind: E-business hosting agreement
+  year: 2002
+  pages: 9
+- doc_id: chaparralresourcesinc_03_30_2000_ex_10_66_transportation_contract
+  company: Chaparral Resources
+  kind: Transportation contract
+  year: 2000
+  pages: 7
+- doc_id: chinarecyclingenergycorp_11_14_2013_ex_10_6_cooperation_agreement
+  company: China Recycling Energy
+  kind: Cooperation agreement
+  year: 2013
+  pages: 9
+- doc_id: electrameccanica_vehicles_corp_manufacturing_agreement
+  company: ElectraMeccanica Vehicles
+  kind: Manufacturing agreement
+  year: null
+  pages: 20
+- doc_id: energouscorp_03_16_2017_ex_10_24_strategic_alliance_agreement
+  company: Energous
+  kind: Strategic alliance agreement
+  year: 2017
+  pages: 32
+- doc_id: glumobileinc_20070319_s_1a_ex_10_09_436630_ex_10_09_content_license_agreement2
+  company: Glu Mobile
+  kind: Content license agreement, amendment
+  year: 2007
+  pages: 5
+- doc_id: hemispherx_sales_marketing_distribution_and_supply_agreement
+  company: Hemispherx
+  kind: Sales and supply agreement
+  year: null
+  pages: 28
+- doc_id: herimports_20161018_8_ka_ex_10_14_9765707_ex_10_14_maintenance_agreement
+  company: Her Imports
+  kind: Software maintenance agreement
+  year: 2016
+  pages: 6
+- doc_id: hydrontechnologiesinc_03_31_1997_ex_10_47_sponsorship_agreement
+  company: Hydron Technologies
+  kind: Sponsorship agreement
+  year: 1997
+  pages: 6
+- doc_id: imperialgardenresortinc_20161028_drs_on_f_1_ex_10_13_9963189_ex_10_13_outsourcin
+  company: Imperial Garden Resort
+  kind: Outsourcing agreement
+  year: 2016
+  pages: 7
+- doc_id: intelligenthighwaysolutions_inc_01_18_2018_ex_10_1_strategic_alliance_agreement
+  company: Intelligent Highway Solutions
+  kind: Strategic alliance agreement
+  year: 2018
+  pages: 6
+- doc_id: kubient_inc_07_02_2020_ex_10_14_master_services_agreement_part2
+  company: Kubient
+  kind: Master services agreement, part 2
+  year: 2020
+  pages: 2
+- doc_id: legacyeducationallianceinc_20141110_8_k_ex_10_9_8828866_ex_10_9_endorsement_agre
+  company: Legacy Education Alliance
+  kind: Endorsement agreement
+  year: 2014
+  pages: 8
+- doc_id: legacyeducationallianceinc_20200330_10_k_ex_10_18_12090678_ex_10_18_development
+  company: Legacy Education Alliance
+  kind: Development agreement
+  year: 2020
+  pages: 18
+- doc_id: loyaltypointinc_11_16_2004_ex_10_2_reseller_agreement
+  company: LoyaltyPoint
+  kind: Reseller agreement
+  year: 2004
+  pages: 22
+- doc_id: metlife_inc_remarketing_agreement
+  company: MetLife
+  kind: Remarketing agreement
+  year: null
+  pages: 48
+- doc_id: middlebrookpharmaceuticals_inc_03_18_2010_ex_10_1_promotion_agreement
+  company: MiddleBrook Pharmaceuticals
+  kind: Promotion agreement
+  year: 2010
+  pages: 22
+- doc_id: mphasetechnologiesinc_20030911_10_k_ex_10_15_1560667_ex_10_15_co_branding_agreem
+  company: mPhase Technologies
+  kind: Co-branding agreement
+  year: 2003
+  pages: 3
+- doc_id: nationalprocessinginc_07_18_1996_ex_10_4_sponsorship_agreement
+  company: National Processing
+  kind: Sponsorship agreement
+  year: 1996
+  pages: 7
+- doc_id: optimizedtransportationmanagement_inc_07_26_2000_ex_6_6_distributor_agreement
+  company: Optimized Transportation Management
+  kind: Distributor agreement
+  year: 2000
+  pages: 3
+- doc_id: pandiontherapeuticsholdcollc_05_22_2020_ex_10_17_consulting_agreement
+  company: Pandion Therapeutics
+  kind: Consulting agreement
+  year: 2020
+  pages: 9
+- doc_id: phoenixnewmedialtd_20110421_f_1_ex_10_17_6958322_ex_10_17_content_license_agreem
+  company: Phoenix New Media
+  kind: Content license agreement
+  year: 2011
+  pages: 14
+- doc_id: photronicsinc_20171219_10_qa_ex_10_28_10982650_ex_10_28_outsourcing_agreement
+  company: Photronics
+  kind: Outsourcing agreement
+  year: 2017
+  pages: 11
+- doc_id: reynoldsconsumerproductsinc_20191115_s_1_ex_10_18_11896469_ex_10_18_supply_agree
+  company: Reynolds Consumer Products
+  kind: Supply agreement
+  year: 2019
+  pages: 16
+- doc_id: sfgfinancialcorp_05_12_2009_ex_10_1_software_license_and_maintenance_agreement
+  company: SFG Financial
+  kind: Software license and maintenance agreement
+  year: 2009
+  pages: 20
+- doc_id: sonos_inc_manufacturing_agreement
+  company: Sonos
+  kind: Manufacturing agreement
+  year: null
+  pages: 48
+- doc_id: spienergyco_ltd_03_09_2011_ex_99_5_operations_and_maintenance_agreement
+  company: SPI Energy
+  kind: Operations and maintenance agreement
+  year: 2011
+  pages: 18
+- doc_id: spokholdings_inc_06_19_2020_ex_10_1_cooperation_agreement
+  company: Spok Holdings
+  kind: Cooperation agreement
+  year: 2020
+  pages: 6
+- doc_id: urscorpnew_03_17_2014_ex_99_cooperation_agreement
+  company: URS
+  kind: Cooperation agreement
+  year: 2014
+  pages: 14
+- doc_id: vericelcorp_08_06_2019_ex_10_10_supply_agreement
+  company: Vericel
+  kind: Supply agreement
+  year: 2019
+  pages: 43
+- doc_id: warningmanagementservicesinc_12_10_1999_ex_10_endorsement_agreement
+  company: Warning Management Services
+  kind: Endorsement agreement
+  year: 1999
+  pages: 6
+- doc_id: webmdhealthcorp_20050908_s_1a_ex_10_7_1027007_ex_10_7_content_license_agreement
+  company: WebMD Health
+  kind: Content license agreement
+  year: 2005
+  pages: 6
+- doc_id: worldwidestrategiesinc_11_02_2005_ex_10_reseller_agreement
+  company: Worldwide Strategies
+  kind: Reseller agreement
+  year: 2005
+  pages: 17
+- doc_id: xlitechnologies_inc_12_02_2015_ex_10_02_strategic_alliance_agreement
+  company: XLI Technologies
+  kind: Strategic alliance agreement
+  year: 2015
+  pages: 2

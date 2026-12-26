@@ -40,13 +40,13 @@ from legalrag.ingest.chunker import chunk_document
 from legalrag.ingest.pdf_extract import extract_pdf
 from legalrag.retrieval.bm25 import BM25Index
 from legalrag.retrieval.rerank import rerank_text
-from legalrag.verify.quotes import without_number
+from legalrag.verify.quotes import for_judge
 
 Part = Literal["train", "check"]
 Row = dict[str, Any]  # q, p, y, kind, topic, doc, and for ranking rows of the check part: group
 TASKS = ("rerank", "judge")
 MIN_CHARS, MAX_CHARS = 3_000, 250_000
-MIN_STATEMENT, MAX_STATEMENT = 40, 1200
+MIN_STATEMENT = 40
 SHORT_SPAN = 60  # a date or a name alone is no statement: use its sentence
 NEIGHBOUR = 300  # characters
 COMPARE_SHARE = 0.12  # rows that use a comparison question
@@ -163,11 +163,6 @@ def choose_contracts(
 # --------------------------------------------------------------------------- one contract
 
 
-def clean(text: str) -> str:
-    """How a statement reaches the judge: one line, without its clause number."""
-    return without_number(" ".join(text.split()))
-
-
 @dataclass(frozen=True)
 class Piece:
     start: int
@@ -182,9 +177,9 @@ def sentences(text: str) -> list[Piece]:
     pieces: list[Piece] = []
     start = 0
     for cut in [*(m.start() for m in _SENTENCE_RE.finditer(text)), len(text)]:
-        body = clean(text[start:cut])
+        body = for_judge(text[start:cut])
         if len(body) >= MIN_STATEMENT:
-            pieces.append(Piece(start, cut, body[:MAX_STATEMENT]))
+            pieces.append(Piece(start, cut, body))
         start = cut
     return pieces
 
@@ -195,7 +190,7 @@ def _statement(text: str, span: tuple[int, int], parts: Sequence[Piece], whole: 
         around = [p for p in parts if p.touches([span])]
         if around:
             start, end = min(start, around[0].start), max(end, around[-1].end)
-    return clean(text[start:end])[:MAX_STATEMENT]
+    return for_judge(text[start:end])
 
 
 def _sections(text: str, pattern: str) -> list[tuple[int, int]]:

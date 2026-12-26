@@ -1,0 +1,190 @@
+/* Fonts: Schibsted Grotesk and STIX Two Text, SIL Open Font License 1.1 (fonts/README.md). */
+@font-face { font-family: "Schibsted Grotesk"; font-weight: 400; font-display: block; src: url("fonts/schibsted-grotesk-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Schibsted Grotesk"; font-weight: 500; font-display: block; src: url("fonts/schibsted-grotesk-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Schibsted Grotesk"; font-weight: 700; font-display: block; src: url("fonts/schibsted-grotesk-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "STIX Two Text"; font-weight: 400; font-display: block; src: url("fonts/stix-two-text-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "STIX Two Text"; font-weight: 500; font-display: block; src: url("fonts/stix-two-text-500-normal.woff2") format("woff2"); }
+:root{
+  /* Red is kept for one thing: words the contract itself says. The name is the only exception. */
+  --black:#000; --pane:#1c1c1c; --line-dark:#3b3b3b; --soft:#b8b8b8;
+  --sheet:#fff; --ink:#000; --ink-soft:#4a4a4a; --line:#dcdcdc; --red:#e11d24; --mark:#ff7377; --name:#ff3d41;
+  --app:"Schibsted Grotesk",system-ui,sans-serif; --contract:"STIX Two Text","Times New Roman",serif;
+  --side:468px;
+}
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--black);color:#fff;font:400 16px/1.5 var(--app);display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.top{display:flex;align-items:center;justify-content:space-between;padding:12px 32px;background:var(--black)}
+.brand{background:none;border:0;padding:0;color:var(--name);font:500 27px/1.3 var(--contract);letter-spacing:-.02em}
+.top nav{display:flex;gap:8px}
+.link{background:none;border:0;padding:6px 10px;border-radius:6px;color:#fff}
+.link:hover{background:rgb(255 255 255/.1)}
+.link[aria-current=page]{background:rgb(255 255 255/.14);font-weight:500}
+.count{display:inline-block;min-width:22px;padding:0 6px;margin-left:6px;border-radius:11px;background:#fff;color:var(--ink);font-weight:700;font-size:13px;line-height:22px;text-align:center}
+main{min-height:0;min-width:0}
+
+/* ---- asking */
+.one{display:grid;grid-template-columns:var(--side) minmax(0,1fr);height:100%}
+.side{display:flex;flex-direction:column;padding:26px 0 20px 32px;min-height:0;overflow-y:auto;scrollbar-width:none}
+.side>*{flex:none}
+.ask{padding-right:32px}
+.chosen{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:6px}
+.chosen li{display:flex;align-items:center;gap:10px}
+.chosen .name{flex:1;min-width:0}
+.quiet{background:none;border:0;padding:2px 6px;border-radius:5px;color:var(--soft);text-decoration:underline;text-underline-offset:3px;font-size:14px}
+.quiet:hover{color:#fff;background:rgb(255 255 255/.1)}
+.question{display:block;width:100%;resize:none;overflow:hidden;border:0;border-bottom:2px solid #6b6b6b;background:none;padding:4px 0 8px;font-size:24px;line-height:1.3;font-weight:500;letter-spacing:-.01em;text-wrap:pretty}
+.question::placeholder{color:var(--soft)}
+.question:focus{outline:0;border-color:#fff}
+.go{margin-top:14px;padding:9px 18px;border:0;border-radius:7px;background:#fff;color:var(--ink);font-weight:700}
+.go:hover{background:#dcdcdc}
+.go[disabled]{background:#3b3b3b;color:#b8b8b8;cursor:default}
+.examples{margin:26px 0 0;padding:0 32px 0 0;list-style:none}
+.examples li+li{border-top:1px solid #3b3b3b}
+.examples button{width:100%;text-align:left;background:none;border:0;padding:11px 0;color:#fff}
+.examples button:hover{text-decoration:underline;text-underline-offset:4px}
+.examples small{display:block;color:var(--soft);font-size:14px}
+
+/* ---- the answer is a flag that points into the page */
+.answers{margin-top:28px;display:flex;flex-direction:column;gap:10px}
+.flag{background:var(--red);color:#fff;padding:18px 22px 12px;border-radius:7px 0 0 7px}
+.flag blockquote{margin:0;font:400 20px/1.42 var(--contract);text-wrap:pretty}
+.flag.long blockquote{font-size:17.5px}
+.flag footer{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:10px;font-size:14px}
+.flag footer button{background:none;border:0;padding:3px 0;text-decoration:underline;text-underline-offset:3px;font-weight:500}
+.flag footer button:hover{text-decoration-thickness:2px}
+.slip :focus-visible,.items :focus-visible{outline-color:#000}
+.contracts :focus-visible{outline-offset:-3px}.contracts [aria-pressed=true]:focus-visible{outline-color:#000}
+.next{margin:16px 32px 0 0;display:flex;flex-wrap:wrap;gap:4px 18px}.next .quiet{padding:2px 0;color:#fff;font-size:15px}
+.note{margin:14px 32px 0 0;font-size:14px;color:var(--soft)}
+.slip{margin-right:32px;background:var(--sheet);color:var(--ink);border-radius:7px;padding:20px 22px}
+.slip h2{margin:0 0 6px;font-size:21px;line-height:1.25;letter-spacing:-.01em}
+.slip p{margin:0 0 8px;color:var(--ink-soft)}
+.slip .do{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.act{border:1.5px solid var(--ink);background:none;border-radius:6px;padding:6px 12px;font-weight:500;color:var(--ink);font-size:15px}
+.act:hover{background:var(--ink);color:#fff}
+.busy{margin-right:32px;color:#fff}
+.busy i{display:block;height:20px;margin-top:10px;border-radius:3px;background:linear-gradient(#fff,#fff) no-repeat left/40% 100%;background-color:#3b3b3b;animation:sweep 1.3s ease-in-out infinite alternate}
+@keyframes sweep{from{background-position:0 0}to{background-position:100% 0}}
+
+/* ---- pages */
+.pane{position:relative;overflow:auto;min-height:0;height:100%;scrollbar-width:thin;scrollbar-color:#777 transparent}
+.pages{padding:46vh 40px 60vh 74px;width:fit-content;min-width:100%}
+.pages.plain{padding-top:26px}
+.page{position:relative;background:#fff;margin:0 0 22px;box-shadow:none}
+.page img{display:block;width:100%;height:100%}
+.page .no{position:absolute;right:10px;bottom:8px;color:#4a4a4a;font-size:13px;background:#fff;padding:0 4px}
+.mark{position:absolute;background:var(--mark);mix-blend-mode:multiply;clip-path:inset(0 0 0 0)}
+.pointer[hidden]{display:none}
+.pointer{position:absolute;height:24px;background:var(--red);clip-path:polygon(0 0,calc(100% - 13px) 0,100% 50%,calc(100% - 13px) 100%,0 100%)}
+.fresh .mark{animation:draw .34s linear both;animation-delay:calc(.35s + var(--i)*.16s)}
+.fresh .pointer{animation:reach .3s ease-out both;animation-delay:.1s;transform-origin:left}
+@keyframes draw{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@keyframes reach{from{transform:scaleX(0)}to{transform:none}}
+
+/* ---- comparing */
+.many{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 24px;align-items:end;padding:20px 32px 18px}
+.bar .question{font-size:24px}
+.bar .go{margin:0 0 4px}
+.cols{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(440px,1fr);grid-template-rows:auto minmax(0,1fr);column-gap:20px;padding:0 32px;min-height:0;overflow-x:auto}
+.col{display:grid;grid-template-rows:subgrid;grid-row:span 2;min-height:0}
+.cols .flag{border-radius:7px 7px 0 0;padding:14px 20px 10px;margin:0;display:flex;flex-direction:column}
+.cols .flag[hidden]{display:none}
+.cols .flag h2{margin:0 0 4px;font-size:15px;font-weight:700}
+.cols .flag h2 span{font-weight:400}
+.cols .flag blockquote{font-size:18px}
+.cols .flag blockquote+footer{margin-top:auto;padding-top:8px}
+.cols .pages{padding:22px 0 60vh 26px}
+.cols .pane{background:var(--pane);height:auto}
+
+/* ---- choosing contracts */
+.drawer{padding:26px 40px 60px 40px;overflow:auto;background:var(--pane)}
+.drawer h1,.queue h1{margin:0 0 4px;font-size:26px;line-height:1.2;letter-spacing:-.015em}
+.drawer p,.queue .intro{margin:0 0 18px;color:var(--soft);max-width:62ch}
+.search{width:min(100%,460px);background:#fff;color:var(--ink);border:0;border-radius:7px;padding:10px 14px;margin-bottom:16px}
+.contracts{list-style:none;margin:0;padding:0;max-width:860px;border-top:1px solid var(--line-dark)}
+.contracts li{border-bottom:1px solid var(--line-dark)}
+.contracts button{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;text-align:left;border:0;background:none;padding:10px 14px}
+.contracts button:hover{background:#2b2b2b}
+.contracts button[aria-pressed=true]{background:#fff;color:#000}
+.contracts .box{width:20px;height:20px;border:1.5px solid currentColor;border-radius:4px;display:grid;place-items:center;font-size:14px;line-height:1}
+.contracts small{color:var(--soft);font-size:14px}
+.contracts [aria-pressed=true] small{color:var(--ink-soft)}
+
+/* ---- questions to check */
+.queue{height:100%;overflow:auto;padding:30px 32px 80px}
+.queue>div{max-width:1040px;margin-inline:auto}
+.items{list-style:none;padding:0;background:#fff;color:var(--ink);border-radius:7px;overflow:hidden}
+.items>li{padding:20px 24px}
+.items>li+li{border-top:1px solid var(--line)}
+.items h2{margin:0;font-size:19px;line-height:1.3}
+.items p{margin:4px 0 0;color:var(--ink-soft)}
+.items .do{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;align-items:center}
+.items .done{font-weight:500;color:#000}
+
+/* ---- opening: a section sign made of one contract's own letters */
+#splash{position:fixed;inset:0;z-index:20;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;outline:0}
+#splash[hidden]{display:none}
+#splash .track{height:360vh}
+#splash .stage{position:sticky;top:0;height:100vh;overflow:hidden;cursor:grab;user-select:none;touch-action:pan-y}
+#splash.held .stage{cursor:grabbing}
+#splash canvas{position:absolute;inset:0;width:100%;height:100%}
+#splash h1{position:absolute;inset:0;margin:0;display:grid;grid-template-columns:1fr var(--gap,30vh) 1fr;align-items:center;font:400 clamp(64px,11.4vw,210px)/1 var(--contract);letter-spacing:-.035em;color:#fff}
+#splash h1 span:first-child{text-align:right}
+#splash h1 span:last-child{grid-column:3}
+#splash .line{position:absolute;inset:0;margin:0;display:grid;place-content:center;text-align:center;font:400 clamp(34px,4.6vw,76px)/1.12 var(--contract);letter-spacing:-.02em;color:#fff;text-wrap:balance;padding:0 8vw;opacity:0;pointer-events:none}
+#splash .cue{position:absolute;left:0;right:0;bottom:26px;margin:0;text-align:center;color:var(--soft)}
+#splash .cue button{background:none;border:0;padding:4px 2px;color:#fff;text-decoration:underline;text-underline-offset:4px}
+@media (max-aspect-ratio:6/5){#splash h1{display:block;font-size:min(21vw,12vh)}#splash h1 span{position:absolute}#splash h1 span:first-child{left:20px;top:12vh}#splash h1 span:last-child{right:20px;bottom:15vh}}
+
+/* ---- how it works */
+.how{height:100%;overflow:auto;padding:40px 32px 90px;background:var(--pane)}
+.how>div{max-width:1040px;margin-inline:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px 72px}
+.how h1{grid-column:1/-1;margin:0 0 8px;font:400 46px/1.12 var(--contract);letter-spacing:-.02em;text-wrap:balance;}
+.how h2{margin:0 0 14px;font-size:19px;line-height:1.3}
+.how ol{margin:0;padding:0;list-style:none;counter-reset:s}
+.how li{counter-increment:s;display:grid;grid-template-columns:34px 1fr;padding:13px 0;border-top:1px solid var(--line-dark)}
+.how li::before{content:counter(s);font:400 24px/1.1 var(--contract)}
+.how li b{display:block}.how li span,.how .soft{color:var(--soft)}
+.how table{border-collapse:collapse;width:100%}
+.how td{padding:13px 0;border-top:1px solid var(--line-dark);vertical-align:baseline;color:var(--soft)}
+.how td:first-child{width:68px;font:400 34px/1 var(--contract);color:#fff}
+.how p{margin:16px 0 0;max-width:62ch}
+.how .limits{margin-top:36px}.how .limits p{margin:0 0 12px;color:var(--soft)}
+.drawer p .quiet{font-size:inherit;padding:0}
+@media (max-width:1000px){.how{height:auto;padding:24px 16px 110px}.how>div{grid-template-columns:minmax(0,1fr)}.how h1{font-size:34px}}
+
+.toast{position:fixed;left:32px;bottom:18px;background:var(--ink);color:#fff;padding:9px 16px;border-radius:7px;z-index:9}
+
+@media (max-width:1000px){
+  body{overflow:auto;display:block}
+  .one{display:block;height:auto}
+  .side{padding:20px 16px}.ask,.examples{padding-right:0}.slip,.busy,.note{margin-right:0}
+  .flag{border-radius:7px}
+  .pane{height:80vh}.pages{padding:20px 12px 30vh 24px}
+  .cols{grid-auto-columns:minmax(300px,88vw);padding:0 16px}.many{height:auto}.cols .pane{height:70vh}
+  .bar{grid-template-columns:1fr;padding:16px}.drawer{padding:20px 16px 90px}.top{padding:10px 16px;flex-wrap:wrap;gap:4px 12px}.top nav{gap:2px;margin-left:-10px}.link{white-space:nowrap}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important}}
+
+/* ---- states only the real app has */
+[hidden]{display:none!important}
+.hide{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.warn{margin-top:18px;padding:14px 16px;border:1px solid #fff;border-radius:7px}
+.warn p{margin:0}
+.warn code{font:400 14px/1.4 Consolas,monospace;background:#2b2b2b;padding:1px 5px;border-radius:4px}
+.warn .quiet{padding:0;margin-top:8px;color:#fff}
+.page img{background:#fff;color:#4a4a4a}
+.flag .own{margin:8px 0 0;font-size:14px}
+.items .done{color:var(--ink)}
+.items .spring{flex:1}
+.empty{color:var(--soft)}
+.links{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.links .note{margin:0}
+.links .quiet{padding-left:0}
+.stack{display:grid;gap:6px;align-content:stretch}

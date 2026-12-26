@@ -38,6 +38,8 @@ TUNABLE = ("ingest", "retrieval", "rerank", "verifier", "answer")
 ADDED_LATER = (
     ("verifier", "second_model"),
     ("verifier", "check_subject"),
+    ("verifier", "judge_model"),
+    ("verifier", "judge_min"),
     ("rerank", "blend"),
     ("answer", "exact_quotes"),
     ("answer", "second_look"),

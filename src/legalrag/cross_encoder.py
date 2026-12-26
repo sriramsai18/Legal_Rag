@@ -6,13 +6,25 @@ import os
 from typing import Any
 
 from legalrag.errors import ConfigError
-from legalrag.local_models import resolve_local_model
+from legalrag.local_models import own_models_dir, resolve_local_model, weights_id
 from legalrag.retrieval.dense import _resolve_device
 
 
 def load_cross_encoder(model_name: str, device: str, offline: bool, max_length: int) -> Any:
     """Load from disk when possible; with ``offline`` never touch the network."""
     local = resolve_local_model(model_name)
+    if "@" in model_name:
+        folder, _, wanted = model_name.partition("@")
+        if local is None or not (local / "model.safetensors").exists():
+            raise ConfigError(
+                f"trained model '{folder}' was not found in {own_models_dir()}; "
+                "see training/README.md, step 4"
+            )
+        if (found := weights_id(local)) != wanted:  # results of other weights must not be mixed
+            raise ConfigError(
+                f"{local} holds other weights ({found}) than the settings name ({wanted})"
+            )
+        offline = True  # it exists nowhere else
     if offline and (local is None or not (local / "config.json").exists()):
         raise ConfigError(
             f"offline mode: model '{model_name}' was not found on disk. Fetch it once while "

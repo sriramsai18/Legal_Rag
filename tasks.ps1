@@ -17,7 +17,7 @@ Windows task runner (replaces the Makefile).   Usage:  .\tasks.ps1 <task> [optio
   eval-verified [-JudgeModel m]   Stage 3 end to end: rerank + structured answers + NLI check
   eval-stage3 [-JudgeModel m]     hybrid vs hybrid_rerank vs verified, each end to end (slow)
   eval-ablation [-JudgeModel m]   dense vs bm25 vs hybrid, each end to end (slow)
-  experiment -V2 -Group clause    compare settings on dev; groups: clause, relevance, second, rewrite, rank, checks, chunks
+  experiment -V2 -Group clause    compare settings on dev; groups: clause, relevance, second, rewrite, rank, checks, checker, chunks
       -Only <trial> runs one trial; stop with Ctrl+C at any time, a re-run continues
   gate -V2 -Group clause -Only <trial>      run a dev winner ONCE on the gate split
   gate-setup -Zip C:\path\CUAD_v1.zip      once: fetch and index the 60 contracts of the second gate set
@@ -26,7 +26,8 @@ Windows task runner (replaces the Makefile).   Usage:  .\tasks.ps1 <task> [optio
   rollback                        undo the newest promotion
   monitor -V2                     ask 24 dev questions again: has the quality dropped?
   heal -V2                        monitor; after a drop, run the trials and the gate (add --promote to switch)
-  serve -V2                       HTTP API on http://127.0.0.1:8000 (try it at /docs); Ctrl+C stops it
+  serve -V2                       start Redletter and open it in the browser; Ctrl+C stops it
+  opening -V2                     save the example answer that the app opens with again
   reviews -V2                     questions that were passed on to a person
       add -Limit 5 to try 5 questions first; -Final -Split test only for the one final test run
       add -V2 to download, ingest, golden-validate, ask, cache-* or eval-* for the 100-contract set
@@ -122,7 +123,7 @@ switch ($Task) {
         Invoke-Native "uv" ($a + $Rest)
     }
     "experiment"   {
-        if (-not $Group) { Write-Error "usage: .\tasks.ps1 experiment -V2 -Group clause|relevance|second|rewrite|rank|checks|chunks" }
+        if (-not $Group) { Write-Error "usage: .\tasks.ps1 experiment -V2 -Group clause|relevance|second|rewrite|rank|checks|checker|chunks" }
         $a = @("run", "legalrag", "experiment", $Group)
         if ($Only) { $a += @("--only", $Only) }
         if ($Limit -gt 0) { $a += @("--limit", $Limit) }
@@ -138,7 +139,8 @@ switch ($Task) {
         if ($Limit -gt 0) { $a += @("--limit", $Limit) }
         Invoke-Native "uv" ($a + $Rest)
     }
-    { $_ -in "serve", "reviews" } { Invoke-Native "uv" (@("run", "legalrag", $Task) + $Rest) }
+    "serve"        { Invoke-Native "uv" (@("run", "legalrag", "serve", "--open") + $Rest) }
+    { $_ -in "opening", "reviews" } { Invoke-Native "uv" (@("run", "legalrag", $Task) + $Rest) }
     "test"         { Invoke-Native "uv" @("run", "pytest") }
     "lint"         { Invoke-Native "uv" @("run", "ruff", "check", "."); Invoke-Native "uv" @("run", "ruff", "format", "--check", ".") }
     "check"        {

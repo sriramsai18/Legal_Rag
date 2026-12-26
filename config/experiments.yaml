@@ -78,6 +78,25 @@ checks:                                  # 3c. rules in code, tuned on 294 dev s
     why: Ask in plain language, the way one would brief a person.
     set: {answer: {exact_quotes: true, prompt: answer-v4-plain}, verifier: {check_subject: true}}
 
+checker:                                 # 3d. the two models trained on Kaggle (training/README.md)
+  # Written before the first run. Limits from the Kaggle check contracts, not from dev: 0.5 where the
+  # LLM must agree as well, 0.9 where the judge decides alone.
+  judge-extra:
+    why: The trained judge must agree with the LLM's own check, so it can only withhold answers.
+    goal: safety
+    set: {verifier: {judge_model: checker/judge@4e6077c3, judge_min: 0.5}}
+  judge-instead:
+    why: The trained judge replaces the LLM's check, which refuses many right answers.
+    set: {verifier: {judge_model: checker/judge@4e6077c3, judge_min: 0.9, check_relevance: false}}
+  rank-trained:
+    why: The trained reranker, still blended with the search order, finds the right clause more often.
+    set: {rerank: {model_name: checker/rerank@d8944f4d}}
+  rank-and-judge:
+    why: Better ranking brings more clauses, right and wrong; the judge may stop the wrong ones.
+    set:
+      rerank: {model_name: checker/rerank@d8944f4d}
+      verifier: {judge_model: checker/judge@4e6077c3, judge_min: 0.5}
+
 chunks:                                  # 4. slowest: each trial embeds all 100 contracts again
   chunks-1200:
     why: Smaller chunks hold one clause each, so there are fewer neighbours.

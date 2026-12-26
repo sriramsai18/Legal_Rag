@@ -26,7 +26,13 @@ from legalrag.retrieval.rerank import Reranker, retrieve_reranked
 from legalrag.retrieval.rewrite import rewrite_query
 from legalrag.schemas import CheckedStatement, ContextItem, RetrievedChunk
 from legalrag.verify.nli import Verifier, is_verbatim
-from legalrag.verify.quotes import complete_list, complete_quote, snap_quote, without_number
+from legalrag.verify.quotes import (
+    complete_list,
+    complete_quote,
+    for_judge,
+    snap_quote,
+    without_number,
+)
 from legalrag.verify.relevance import check_relevance
 from legalrag.verify.subject import problem, stops_early
 
@@ -42,6 +48,7 @@ class Stage3:
     verify: VerifierConfig
     answer: AnswerConfig = field(default_factory=AnswerConfig)
     second: tuple[StructuredClient, ...] = ()  # one client per ``verify.second_models``
+    judge: Reranker | None = None  # ``verify.judge_model``: does the clause answer the question?
 
 
 def is_supported(statement: CheckedStatement, minimum: float) -> bool:
@@ -146,6 +153,9 @@ def check_statements(
         if s.kept:
             s.withheld_because = rule_problem(question, s, text_of, stage3)
             s.kept = s.withheld_because is None
+        if s.kept and stage3.judge:  # before the LLM: it is faster, and one "no" is enough
+            s.judge_score = round(stage3.judge.score(question, [for_judge(s.text)])[0], 4)
+            s.kept = s.judge_score >= stage3.verify.judge_min
         judged = without_number(s.text) if stage3.answer.exact_quotes else s.text
         if s.kept and stage3.verify.check_relevance:
             verdict = check_relevance(llm, question, judged, stage3.verify.relevance_prompt)
@@ -203,6 +213,8 @@ def find_evidence(
 ) -> list[RetrievedChunk]:
     if len(stage3.verify.second_models) != len(stage3.second):
         raise ConfigError("verifier.second_model is set but its client is missing")
+    if stage3.verify.judge_model and stage3.judge is None:
+        raise ConfigError("verifier.judge_model is set but the model is not loaded")
     also_search = rewrite_query(llm, question) if stage3.answer.rewrite_query else []
     return retrieve_reranked(
         question,

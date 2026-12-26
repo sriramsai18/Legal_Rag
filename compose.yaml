@@ -1,4 +1,4 @@
-# docker compose up --build      then open http://localhost:8000/docs
+# docker compose up --build      then open http://localhost:8000
 # Needs Ollama running on this machine, the ingested contracts in data_v2/ and the two encoders in
 # the Hugging Face cache (`.\tasks.ps1 fetch-models`).
 services:

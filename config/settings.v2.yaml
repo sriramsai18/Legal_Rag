@@ -5,6 +5,9 @@ extends: settings.local.yaml
 paths:
   data_dir: data_v2
 
+serve:
+  library: config/library.yaml   # only dev contracts: the test contracts stay unseen
+
 eval:
   golden_path: golden/golden_v2.yaml
   gate_settings: config/settings.gate2.yaml   # the gate split of golden_v2 is used up (3 candidates)

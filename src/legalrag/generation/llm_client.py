@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -20,6 +21,18 @@ _RETRY_STATUS = frozenset({408, 429, 500, 502, 503, 504})
 _UNLOAD_EVERY = 40
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "host.docker.internal"})
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+
+
+def server_url(base_url: str, platform: str = sys.platform) -> str:
+    """The address to connect to. On Windows, "localhost" costs 2 seconds per new connection.
+
+    Windows tries IPv6 first and waits, while Ollama listens on IPv4. The setting itself stays as
+    it is, because it is part of the key of every recorded result.
+    """
+    url = httpx.URL(base_url)
+    if platform == "win32" and url.host == "localhost":
+        url = url.copy_with(host="127.0.0.1")
+    return str(url).rstrip("/")
 
 
 def strip_reasoning(text: str) -> str:
@@ -81,7 +94,7 @@ class OpenAICompatibleClient:
         if key:
             headers["Authorization"] = f"Bearer {key}"
         self._client = httpx.Client(
-            base_url=cfg.base_url.rstrip("/"),
+            base_url=server_url(cfg.base_url),
             headers=headers,
             timeout=cfg.timeout_s,
             transport=transport,
@@ -109,7 +122,7 @@ class OpenAICompatibleClient:
         self._calls += 1
         if not self._can_unload or self._calls % _UNLOAD_EVERY:
             return
-        root = self._cfg.base_url.rstrip("/").removesuffix("/v1")
+        root = server_url(self._cfg.base_url).removesuffix("/v1")
         try:
             reply = self._client.post(
                 f"{root}/api/generate", json={"model": self._cfg.model, "keep_alive": 0}

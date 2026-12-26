@@ -13,7 +13,7 @@ from types import ModuleType
 
 import pytest
 
-from legalrag.eval import build_gate2, checker_data
+from legalrag.eval import build_gate2
 from legalrag.eval.build_golden import ANSWERABLE_QUESTIONS, EXTRA_QUESTIONS, _company
 from legalrag.eval.build_golden_v2 import ATTACKS, SECOND_WORDING
 from legalrag.eval.checker_data import choose_contracts, contract_rows, load_wordings
@@ -21,6 +21,7 @@ from legalrag.eval.golden import load_golden
 from legalrag.ingest.align_cuad import CuadContract, CuadSpan, load_cuad
 from legalrag.ingest.download_cuad import read_manifest
 from legalrag.ingest.synthetic_pdfs import render_text_pdf
+from legalrag.verify.quotes import for_judge
 
 ROOT = Path(__file__).resolve().parents[1]
 QUESTIONS = ROOT / "training" / "questions.yaml"
@@ -142,7 +143,7 @@ def test_rows_of_one_contract(tmp_path: Path) -> None:
 
 
 def test_statements_reach_the_judge_without_line_breaks_or_clause_numbers() -> None:
-    assert checker_data.clean("4.2  The fee\nis due  monthly.") == "The fee is due monthly."
+    assert for_judge("4.2  The fee\nis due  monthly.") == "The fee is due monthly."
 
 
 # ------------------------------------------------------------------- the script for Kaggle

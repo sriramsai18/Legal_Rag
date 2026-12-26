@@ -13,9 +13,10 @@ from typing import Literal
 
 import httpx
 
-from legalrag.config import Settings
+from legalrag.config import LLMConfig, Settings
+from legalrag.generation.llm_client import server_url
 from legalrag.ingest.download_cuad import read_manifest
-from legalrag.local_models import resolve_local_model
+from legalrag.local_models import own_models_dir, resolve_local_model, weights_id
 
 Status = Literal["OK", "WARN", "FAIL"]
 
@@ -68,13 +69,21 @@ def _gpu_checks() -> list[Check]:
     return checks
 
 
+def served_models(cfg: LLMConfig) -> list[str] | None:
+    """Models the LLM server offers, or None if it does not answer."""
+    try:
+        response = httpx.get(server_url(cfg.base_url) + "/models", timeout=2.0)
+        response.raise_for_status()
+        rows = response.json().get("data") or []
+        return [str(m.get("id")) for m in rows if isinstance(m, dict)]
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return None
+
+
 def _llm_check(settings: Settings) -> list[Check]:
     cfg = settings.llm
-    try:
-        response = httpx.get(cfg.base_url.rstrip("/") + "/models", timeout=2.0)
-        response.raise_for_status()
-        ids = [str(m.get("id")) for m in response.json().get("data", []) if isinstance(m, dict)]
-    except (httpx.HTTPError, ValueError):
+    ids = served_models(cfg)
+    if ids is None:
         reachable = Check(
             "WARN", "LLM endpoint", f"{cfg.base_url} not reachable (start Ollama / your server)"
         )
@@ -98,6 +107,17 @@ def _llm_check(settings: Settings) -> list[Check]:
             ),
         ]
     return [reachable, Check("OK", "LLM model", cfg.model)]
+
+
+def _trained_check() -> Check:
+    """The names under which settings refer to the models trained on Kaggle."""
+    root = own_models_dir()
+    found = [
+        f"{folder.relative_to(root).as_posix()}@{weights_id(folder)}"
+        for folder in sorted(p.parent for p in root.glob("*/*/model.safetensors"))
+    ]
+    hint = f"none in {root} (optional, see training/README.md)"
+    return Check("OK", "Trained checker", ", ".join(found) or hint)
 
 
 def _encoder_check(role: str, name: str) -> Check:
@@ -138,6 +158,7 @@ def run_doctor(settings: Settings) -> list[Check]:
     checks += [
         _encoder_check("Reranker", settings.rerank.model_name),
         _encoder_check("NLI verifier", settings.verifier.model_name),
+        _trained_check(),
     ]
     checks += _llm_check(settings)
     if not settings.manifest_path.exists():
