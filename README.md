@@ -121,10 +121,11 @@ questions (`golden/HUMAN_REVIEW_30.md`) and marked all of them OK; a text search
 label problems, fixed in revision 2 (`golden/CHANGELOG.md`). Results below are from revision 1.
 
 **Second gate set** (`golden/golden_gate2.yaml`, settings in `config/settings.gate2.yaml`, data in
-`data_gate2/`): 262 questions over 60 contracts from companies that v1 and v2 do not use: 133 answerable,
+`data_gate2/`): 261 questions over 60 contracts from companies that v1 and v2 do not use: 132 answerable,
 94 unanswerable, 20 comparisons, 15 adversarial, all with new wordings. It replaces the gate split of v2, which
 has already judged three candidates. Claude read every label before the first run and dropped 23
-questions, each with a reason (`DROPPED_LABELS` in `eval/build_gate2.py`). No result exists yet, and its
+questions, each with a reason (`DROPPED_LABELS` in `eval/build_gate2.py`). The project author (not a lawyer)
+then reviewed 30 at random (`golden/HUMAN_REVIEW_GATE2.md`): 29 OK, one unsure and dropped. No result exists yet, and its
 contracts and wordings differ, so results on it cannot be compared with those of the old gate split.
 
 **Metrics** (code: `src/legalrag/eval/metrics.py`, `runner.py`, `judge.py`; unit-tested by hand):

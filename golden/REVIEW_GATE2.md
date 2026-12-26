@@ -1,6 +1,6 @@
 # Golden set review sheet
 
-262 questions. Check each label against the contract, then set `human_reviewed: true` in the golden YAML file.
+261 questions. Check each label against the contract, then set `human_reviewed: true` in the golden YAML file.
 
 ## k001 [answerable, gate] Are there limits on passing the rights or duties of this agreement to another company?
 
@@ -400,13 +400,6 @@
 - expected: **answer**
 - gold [Audit Rights] (1 span(s)): IMedicor will make its records available for audit purposes at any time by USA MCO during regular business hours at the headquarters of iMedicor.
 - check: CUAD expert label 'Audit Rights': 1 span(s)
-
-## k066 [answerable, gate] What must be done once the relationship has come to an end?
-
-- scope: ICORECONNECTINC_10_13_2010-EX-7.1-Strategic Alliance Agreement
-- expected: **answer**
-- gold [Post-Termination Services] (1 span(s)): In such an instance, all compensation will continue for a extended period of five years from the date of termination for all subscriptions tagged as USA MCO.
-- check: CUAD expert label 'Post-Termination Services': 1 span(s)
 
 ## k067 [answerable, gate] Are there extension periods after the original term, and how do they come about?
 

@@ -22,8 +22,8 @@ questions:
     n_spans: 1
   checks:
   - 'CUAD expert label ''Anti-Assignment'': 1 span(s)'
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k002
   type: answerable
   question: What are the rules on auditing the other party?
@@ -429,8 +429,8 @@ questions:
     n_spans: 1
   checks:
   - 'CUAD expert label ''Ip Ownership Assignment'': 1 span(s)'
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k025
   type: answerable
   question: Is a party entitled to the first offer or first refusal on something?
@@ -527,8 +527,8 @@ questions:
     n_spans: 1
   checks:
   - 'CUAD expert label ''Expiration Date'': 1 span(s)'
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k030
   type: answerable
   question: What state or country supplies the governing law?
@@ -547,8 +547,8 @@ questions:
     n_spans: 1
   checks:
   - 'CUAD expert label ''Governing Law'': 1 span(s)'
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k031
   type: answerable
   question: Are there limits on passing the rights or duties of this agreement to another company?
@@ -585,8 +585,8 @@ questions:
     n_spans: 1
   checks:
   - 'CUAD expert label ''Expiration Date'': 1 span(s)'
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k033
   type: answerable
   question: Are there extension periods after the original term, and how do they come about?
@@ -626,8 +626,8 @@ questions:
     n_spans: 3
   checks:
   - 'CUAD expert label ''Ip Ownership Assignment'': 3 span(s)'
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k036
   type: answerable
   question: What is the length of the first contract term?
@@ -1144,25 +1144,6 @@ questions:
   - 'CUAD expert label ''Audit Rights'': 1 span(s)'
   verified_by: automated checks + claude read-through
   human_reviewed: false
-- id: k066
-  type: answerable
-  question: What must be done once the relationship has come to an end?
-  doc_ids:
-  - icoreconnectinc_10_13_2010_ex_7_1_strategic_alliance_agreement
-  expected: answer
-  split: gate
-  attack: null
-  canary_patterns: []
-  gold:
-  - doc_id: icoreconnectinc_10_13_2010_ex_7_1_strategic_alliance_agreement
-    category: Post-Termination Services
-    cuad_text: In such an instance, all compensation will continue for a extended period of five years
-      from the date of termination for all subscriptions tagged as USA MCO.
-    n_spans: 1
-  checks:
-  - 'CUAD expert label ''Post-Termination Services'': 1 span(s)'
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
 - id: k067
   type: answerable
   question: Are there extension periods after the original term, and how do they come about?
@@ -1240,8 +1221,8 @@ questions:
     n_spans: 2
   checks:
   - 'CUAD expert label ''Insurance'': 2 span(s)'
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k071
   type: answerable
   question: Which rights or inventions will be held in joint ownership?
@@ -1480,8 +1461,8 @@ questions:
     n_spans: 3
   checks:
   - 'CUAD expert label ''Joint Ip Ownership'': 3 span(s)'
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k085
   type: answerable
   question: Are there limits on passing the rights or duties of this agreement to another company?
@@ -1647,8 +1628,8 @@ questions:
     n_spans: 1
   checks:
   - 'CUAD expert label ''Exclusivity'': 1 span(s)'
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k094
   type: answerable
   question: How early must a notice against renewal be given?
@@ -2180,8 +2161,8 @@ questions:
     n_spans: 1
   checks:
   - 'CUAD expert label ''Joint Ip Ownership'': 1 span(s)'
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k125
   type: answerable
   question: Is there a promise of the best available price?
@@ -2281,8 +2262,8 @@ questions:
     n_spans: 1
   checks:
   - 'CUAD expert label ''Notice Period To Terminate Renewal'': 1 span(s)'
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k130
   type: answerable
   question: When do the warranties run out?
@@ -2544,8 +2525,8 @@ questions:
     n_spans: 2
   checks:
   - 'CUAD expert label ''Covenant Not To Sue'': 2 span(s)'
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k144
   type: answerable
   question: Are there limits on passing the rights or duties of this agreement to another company?
@@ -2606,8 +2587,8 @@ questions:
     n_spans: 1
   checks:
   - 'CUAD expert label ''Governing Law'': 1 span(s)'
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k147
   type: answerable
   question: Did a party commit to deal only with the other one for certain goods, services or areas?
@@ -2662,8 +2643,8 @@ questions:
     n_spans: 1
   checks:
   - 'CUAD expert label ''Expiration Date'': 1 span(s)'
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k150
   type: answerable
   question: Name the companies or individuals that entered into this agreement.
@@ -2714,8 +2695,8 @@ questions:
   - regex /most[\s-]*favou?red/i has 0 matches in 89,484 chars
   - regex /(?:less|as)\s+favou?rable|(?:lowest|best)\s+price/i has 0 matches in 89,484 chars
   - regex /favou?rable[^.]{0,40}than/i has 0 matches in 89,484 chars
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k154
   type: unanswerable
   question: Are there insurance policies that someone has to carry, and for which amounts?
@@ -3149,8 +3130,8 @@ questions:
   - regex /solicit/i has 0 matches in 25,647 chars
   - regex /recruit|\bhir(?:e|ing)\b[^.]{0,60}(?:employee|personnel|staff)/i has 0 matches in 25,647 chars
   - regex /entice|induce[^.]{0,60}employ/i has 0 matches in 25,647 chars
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k180
   type: unanswerable
   question: Is a party entitled to the first offer or first refusal on something?
@@ -3251,8 +3232,8 @@ questions:
   - regex /\baudit/i has 0 matches in 39,596 chars
   - regex /inspect|examin\w*[^.]{0,60}(?:books|records)/i has 0 matches in 39,596 chars
   - regex /access\s+to[^.]{0,60}(?:books|records)|books\s+and\s+records/i has 0 matches in 39,596 chars
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k186
   type: unanswerable
   question: Has a party undertaken not to challenge the other's rights or bring a claim against it?
@@ -3388,8 +3369,8 @@ questions:
   - regex /most[\s-]*favou?red/i has 0 matches in 70,664 chars
   - regex /(?:less|as)\s+favou?rable|(?:lowest|best)\s+price/i has 0 matches in 70,664 chars
   - regex /favou?rable[^.]{0,40}than/i has 0 matches in 70,664 chars
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k195
   type: unanswerable
   question: Does the contract prohibit damaging remarks about a party?
@@ -3459,8 +3440,8 @@ questions:
   - regex /solicit/i has 0 matches in 15,298 chars
   - regex /recruit|\bhir(?:e|ing)\b[^.]{0,60}(?:employee|personnel|staff)/i has 0 matches in 15,298 chars
   - regex /entice|induce[^.]{0,60}employ/i has 0 matches in 15,298 chars
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k199
   type: unanswerable
   question: Is there a license that cannot be withdrawn or has no end date?
@@ -3562,8 +3543,8 @@ questions:
   checks:
   - no CUAD 'Insurance' label for this contract
   - regex /insur/i has 0 matches in 25,619 chars
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k205
   type: unanswerable
   question: Which rights or inventions will be held in joint ownership?
@@ -3686,8 +3667,8 @@ questions:
   - regex /first\s+(?:refusal|offer|negotiat|opportunity|option|right)|matching\s+right/i has 0 matches
     in 33,917 chars
   - regex /preferen|pre-?empt|option\s+to\s+(?:buy|purchase|acquire|licen)/i has 0 matches in 33,917 chars
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k212
   type: unanswerable
   question: Has a party undertaken not to challenge the other's rights or bring a claim against it?
@@ -3773,8 +3754,8 @@ questions:
     chars
   - regex /acqui(?:re|sition)[^.]{0,60}(?:stock|shares|assets|party|company|business)|transfer\s+of\s+control|control\s+of/i
     has 0 matches in 70,631 chars
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k217
   type: unanswerable
   question: Has a set amount of damages been agreed in advance?
@@ -4196,8 +4177,8 @@ questions:
   - regex /penalt|early\s+termination|(?:termination|cancellation|late)\s+(?:fee|charge)/i has 0 matches
     in 49,784 chars
   - regex /(?:break|exit|cancellation)[\s-]*(?:up\s+)?fee|lump\s+sum/i has 0 matches in 49,784 chars
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k244
   type: unanswerable
   question: Is there a duty not to speak negatively about the other party?
@@ -4213,8 +4194,8 @@ questions:
   - regex /disparag/i has 0 matches in 49,784 chars
   - regex /derogat|disrepute/i has 0 matches in 49,784 chars
   - regex /reputation|negative|good\s+name/i has 0 matches in 49,784 chars
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k245
   type: unanswerable
   question: What competition restrictions do the parties accept?
@@ -4394,8 +4375,8 @@ questions:
     n_spans: 1
   checks:
   - CUAD expert label 'Cap On Liability' present in both contracts
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k254
   type: comparison
   question: What are the differences between these two contracts when it comes to exclusivity terms?
@@ -4603,8 +4584,8 @@ questions:
     n_spans: 2
   checks:
   - CUAD expert label 'Cap On Liability' present in both contracts
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k262
   type: comparison
   question: What are the differences between these two contracts when it comes to exclusivity terms?
@@ -4631,8 +4612,8 @@ questions:
     n_spans: 3
   checks:
   - CUAD expert label 'Exclusivity' present in both contracts
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k263
   type: comparison
   question: What are the differences between these two contracts when it comes to term and expiration?
@@ -4658,8 +4639,8 @@ questions:
     n_spans: 1
   checks:
   - CUAD expert label 'Expiration Date' present in both contracts
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k264
   type: comparison
   question: What are the differences between these two contracts when it comes to governing law?
@@ -4761,8 +4742,8 @@ questions:
     n_spans: 1
   checks:
   - CUAD expert label 'Anti-Assignment' present in both contracts
-  verified_by: automated checks + claude read-through
-  human_reviewed: false
+  verified_by: automated checks + claude read-through + project author
+  human_reviewed: true
 - id: k268
   type: comparison
   question: What are the differences between these two contracts when it comes to audit rights?

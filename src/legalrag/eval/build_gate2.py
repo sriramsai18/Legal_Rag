@@ -120,6 +120,10 @@ DROPPED_LABELS: dict[tuple[str, str], str] = {
     ("gainscoinc", "Most Favored Nation"): "about sponsor benefits, not prices",
     ("gainscoinc", "Non-Disparagement"): "a termination right, not a duty",
     ("globaltechnologiesltd", "No-Solicit Of Customers"): "about one introduced deal",
+    (
+        "icoreconnectinc",
+        "Post-Termination Services",
+    ): "answers it only in part (k066, marked UNSURE by the project author)",
     ("kentuckyutilitiesco", "Minimum Commitment"): "about gas pressure",
     ("linkpluscorp", "Cap On Liability"): "a time limit for lawsuits",
     ("martinmidstreampartners", "Warranty Duration"): "about the state of vessels, no period",
@@ -141,7 +145,39 @@ DROPPED_LABELS: dict[tuple[str, str], str] = {
     ("telkomsaltd", "Covenant Not To Sue"): "excludes further claims",
 }
 # Marked OK by the project author (not a lawyer) in golden/HUMAN_REVIEW_GATE2.md.
-AUTHOR_REVIEWED: frozenset[str] = frozenset()
+AUTHOR_REVIEWED = frozenset(
+    [
+        "k001",
+        "k024",
+        "k029",
+        "k030",
+        "k032",
+        "k034",
+        "k070",
+        "k084",
+        "k093",
+        "k124",
+        "k129",
+        "k142",
+        "k146",
+        "k149",
+        "k153",
+        "k179",
+        "k185",
+        "k194",
+        "k198",
+        "k204",
+        "k211",
+        "k216",
+        "k243",
+        "k244",
+        "k253",
+        "k261",
+        "k262",
+        "k263",
+        "k267",
+    ]
+)
 
 
 def absent(category: str, text: str) -> list[str] | None:

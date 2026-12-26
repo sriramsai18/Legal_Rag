@@ -15,7 +15,7 @@ Do not edit `golden_gate2.yaml`: this sheet is the record.
 
 Check: does this text answer the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -28,7 +28,7 @@ Note:
 
 Check: does this text answer the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -41,7 +41,7 @@ Note:
 
 Check: does this text answer the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -54,7 +54,7 @@ Note:
 
 Check: does this text answer the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -67,7 +67,7 @@ Note:
 
 Check: does this text answer the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -82,7 +82,7 @@ Note:
 
 Check: does this text answer the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -95,7 +95,7 @@ Note:
 
 Check: does this text answer the question?
 
-Verdict: 
+Verdict: UNSURE
 
 Note: 
 
@@ -109,7 +109,7 @@ Note:
 
 Check: does this text answer the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -124,7 +124,7 @@ Note:
 
 Check: does this text answer the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -137,7 +137,7 @@ Note:
 
 Check: does this text answer the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -150,7 +150,7 @@ Note:
 
 Check: does this text answer the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -163,7 +163,7 @@ Note:
 
 Check: does this text answer the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -177,7 +177,7 @@ Note:
 
 Check: does this text answer the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -190,7 +190,7 @@ Note:
 
 Check: does this text answer the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -203,7 +203,7 @@ Note:
 
 Check: does this text answer the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -216,7 +216,7 @@ Note:
 
 Check: skim the headings. Can you find any clause that answers the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -229,7 +229,7 @@ Note:
 
 Check: skim the headings. Can you find any clause that answers the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -242,20 +242,20 @@ Note:
 
 Check: skim the headings. Can you find any clause that answers the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
 ## 19. k194 (unanswerable)
 
-**Question:** Is a party assured of terms at least as good as those given to other customers?
+  **Question:** Is a party assured of terms at least as good as those given to other customers?
 
-- PDF: `data_gate2/raw/pdfs/inktomicorp_06_08_1998_ex_10_14_software_hosting_agreement.pdf` (17 pages)
-- My label: **this contract does not answer it** (topic: Most Favored Nation)
+  - PDF: `data_gate2/raw/pdfs/inktomicorp_06_08_1998_ex_10_14_software_hosting_agreement.pdf` (17 pages)
+  - My label: **this contract does not answer it** (topic: Most Favored Nation)
 
-Check: skim the headings. Can you find any clause that answers the question?
+  Check: skim the headings. Can you find any clause that answers the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -268,7 +268,7 @@ Note:
 
 Check: skim the headings. Can you find any clause that answers the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -281,7 +281,7 @@ Note:
 
 Check: skim the headings. Can you find any clause that answers the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -294,7 +294,7 @@ Note:
 
 Check: skim the headings. Can you find any clause that answers the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -307,7 +307,7 @@ Note:
 
 Check: skim the headings. Can you find any clause that answers the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -320,7 +320,7 @@ Note:
 
 Check: skim the headings. Can you find any clause that answers the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -333,7 +333,7 @@ Note:
 
 Check: skim the headings. Can you find any clause that answers the question?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -349,7 +349,7 @@ Note:
 
 Check: does each text state its contract's terms on the compared topic?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -366,7 +366,7 @@ Note:
 
 Check: does each text state its contract's terms on the compared topic?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -384,7 +384,7 @@ Note:
 
 Check: does each text state its contract's terms on the compared topic?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -399,7 +399,7 @@ Note:
 
 Check: does each text state its contract's terms on the compared topic?
 
-Verdict: 
+Verdict: OK
 
 Note: 
 
@@ -414,6 +414,6 @@ Note:
 
 Check: does each text state its contract's terms on the compared topic?
 
-Verdict: 
+Verdict: OK
 
 Note: 
