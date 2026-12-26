@@ -15,6 +15,10 @@ from legalrag.config import LLMConfig
 from legalrag.errors import ConfigError, LLMError
 
 _RETRY_STATUS = frozenset({408, 429, 500, 502, 503, 504})
+# Ollama keeps old prompts in main memory, up to 8 GB. On a 16 GB laptop everything else starves
+# and calls start to time out, so a local model is unloaded now and then. Reloading takes seconds.
+_UNLOAD_EVERY = 40
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "host.docker.internal"})
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 
@@ -70,6 +74,8 @@ class OpenAICompatibleClient:
             )
         self._cfg = cfg
         self._sleep = sleep
+        self._calls = 0
+        self._can_unload = httpx.URL(cfg.base_url).host in _LOCAL_HOSTS
         headers = {"Content-Type": "application/json"}
         key = os.environ.get(cfg.api_key_env, "").strip()
         if key:
@@ -98,6 +104,20 @@ class OpenAICompatibleClient:
             messages, {"response_format": {"type": "json_schema", "json_schema": json_schema}}
         )
 
+    def _free_memory(self) -> None:
+        """Now and then, drop the model and its prompt cache. Never fails a question."""
+        self._calls += 1
+        if not self._can_unload or self._calls % _UNLOAD_EVERY:
+            return
+        root = self._cfg.base_url.rstrip("/").removesuffix("/v1")
+        try:
+            reply = self._client.post(
+                f"{root}/api/generate", json={"model": self._cfg.model, "keep_alive": 0}
+            )
+            self._can_unload = reply.status_code == 200  # another server: do not ask again
+        except httpx.TransportError:
+            pass
+
     def _send(self, messages: list[dict[str, str]], extra: dict[str, Any]) -> LLMResult:
         payload = {
             **extra,
@@ -106,6 +126,7 @@ class OpenAICompatibleClient:
             "temperature": self._cfg.temperature,
             "max_tokens": self._cfg.max_tokens,
         }
+        self._free_memory()
         last_error = "unknown error"
         for attempt in range(self._cfg.max_retries + 1):
             started = time.perf_counter()

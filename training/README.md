@@ -1,0 +1,74 @@
+# Training the clause checker on Kaggle
+
+Two small models learn from CUAD's expert labels on contracts that no golden set uses:
+
+| model | question it answers | starts from |
+|---|---|---|
+| `rerank` | Which chunks belong in the top five? | `cross-encoder/ms-marco-MiniLM-L6-v2` |
+| `judge` | Does this statement answer this question? | `cross-encoder/nli-deberta-v3-base` |
+
+`qwen2.5:3b` still writes the answers. The trained models only rank clauses and withhold statements.
+
+## 1. Build the upload file (laptop, under a minute)
+
+```powershell
+.\tasks.ps1 checker-data -Zip "$HOME\Downloads\CUAD_v1.zip"
+```
+This writes `data_checker\checker_kaggle.zip` (about 36 MB). It holds public CUAD text and the training
+script, nothing else.
+
+## 2. Upload it
+
+1. kaggle.com > **Create** > **New Dataset**, drop `checker_kaggle.zip`, name it `clause-checker`.
+2. Keep it **Private** and press **Create**. Kaggle unpacks the zip by itself.
+
+## 3. Train
+
+1. On the dataset page press **New Notebook**.
+2. In the right panel under **Session options**: Accelerator **GPU T4 x2**, Internet **On**. Kaggle asks for
+   a verified phone number before it allows either.
+3. Put this into the only cell. The first line is a short trial, so mistakes show up early:
+   ```
+   !python $(find /kaggle/input -name train_checker.py | head -1) --smoke --out /tmp/smoke
+   !python $(find /kaggle/input -name train_checker.py | head -1)
+   ```
+4. Press **Save Version** > **Save & Run All**. You can close the browser; it goes on without you.
+
+The script prints the time left. No model trains longer than 150 minutes (`--minutes` changes that).
+
+## 4. Bring the models home
+
+Open the finished version > **Output** > download `checker_models.zip` (about 830 MB), then:
+```powershell
+Expand-Archive "$HOME\Downloads\checker_models.zip" "$env:LOCALAPPDATA\legal-rag\models\checker"
+```
+That folder is outside OneDrive on purpose. Each model has a `report.json` with its scores.
+
+## If something goes wrong
+
+| message | what to do |
+|---|---|
+| `no GPU` | step 3.2: choose the accelerator, then run again |
+| `no training data` | the dataset is not attached: **Add Input** in the right panel |
+| `Failed to resolve huggingface.co` | Internet is off |
+| `CUDA out of memory` | add `--batch 16` to the second line |
+| one model failed | the other is saved anyway; rerun with `--task judge` or `--task rerank` |
+
+## What the numbers mean
+
+* 39 contracts are never trained on (**check** part) and are asked with wordings the model has not seen.
+* `known topics` / `topics never trained`: five topics are left out of training completely. If the second
+  number is much worse, the model has learned CUAD's topics rather than how to read a question.
+* `unsure` rows are sentences that nobody labelled but that contain the topic's words. They count little in
+  training and not at all in the scores.
+* The best epoch is chosen on the check part, so its scores are slightly too good. They do not decide
+  anything: a trained model must still win on dev and pass the gate like every other change.
+
+## Rules that keep the evaluation honest
+
+* `questions.yaml` was written before the questions of the second gate set, and
+  `tests/test_checker_data.py` fails if a wording comes close to one in any golden set.
+* No contract shares a company with a golden set, and near copies of golden contracts are left out.
+
+Data: Contract Understanding Atticus Dataset (CUAD) v1, The Atticus Project, CC BY 4.0. The rows are derived
+from it: text extracted again from the PDFs, cut into passages, and paired with our own questions.

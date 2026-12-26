@@ -57,7 +57,8 @@ class GoldenSet(BaseModel):
 
     @property
     def splits(self) -> tuple[Split, ...]:
-        return ("dev", "test") if self.version == 1 else ("dev", "gate", "test")
+        by_version: dict[int, tuple[Split, ...]] = {1: ("dev", "test"), 3: ("gate",)}
+        return by_version.get(self.version, ("dev", "gate", "test"))
 
     def for_split(self, split: Split) -> list[GoldenQuestion]:
         return [q for q in self.questions if q.split == split]

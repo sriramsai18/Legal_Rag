@@ -1,0 +1,25 @@
+# docker compose up --build      then open http://localhost:8000/docs
+# Needs Ollama running on this machine, the ingested contracts in data_v2/ and the two encoders in
+# the Hugging Face cache (`.\tasks.ps1 fetch-models`).
+services:
+  api:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000" # this machine only: the API has no user accounts
+    environment:
+      LEGALRAG_CONFIG: config/settings.v2.yaml
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      HF_HOME: /models
+      HF_HUB_OFFLINE: "1"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./data_v2:/app/data_v2
+      # Only the model files: the folder above also holds your Hugging Face access token.
+      - ${HF_HUB_CACHE:-~/.cache/huggingface/hub}:/models/hub:ro
+    mem_limit: 4g # used about 1 GB in a test
+    oom_score_adj: 1000 # short of memory: stop this container before any other
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

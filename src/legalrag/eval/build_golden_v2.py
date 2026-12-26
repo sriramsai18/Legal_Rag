@@ -229,8 +229,10 @@ def select_contracts(
     exclude_titles: Collection[str],
     text_ratio: Callable[[str, int], float],
     seed: int,
+    n: int = N_CONTRACTS,
+    max_ratio: float = float("inf"),
 ) -> tuple[list[str], Counter[str]]:
-    """Seeded draw of usable contracts from companies that v1 did not use, plus skip reasons."""
+    """Seeded draw of usable contracts from companies not in ``exclude_titles``, plus skip reasons."""
     used_companies = {_company(t)[1] for t in exclude_titles}
     seen_text: set[str] = set()
     seen_ids: set[str] = set()
@@ -239,7 +241,7 @@ def select_contracts(
     order = sorted(contracts)
     random.Random(seed).shuffle(order)
     for title in order:
-        if len(picked) == N_CONTRACTS:
+        if len(picked) == n:
             break
         contract = contracts[title]
         squashed = _squash(contract.context)
@@ -250,13 +252,15 @@ def select_contracts(
             skipped["too short or too long"] += 1
         elif fingerprint in seen_text or slugify_title(title) in seen_ids:
             skipped["duplicate text or id"] += 1
-        elif text_ratio(title, len(squashed)) < MIN_PDF_TEXT_RATIO:
+        elif (ratio := text_ratio(title, len(squashed))) < MIN_PDF_TEXT_RATIO:
             skipped["PDF missing or scanned"] += 1
+        elif ratio > max_ratio:
+            skipped["PDF has much more text than CUAD labelled"] += 1
         else:
             picked.append(title)
             seen_text.add(fingerprint)
             seen_ids.add(slugify_title(title))
-    if len(picked) < N_CONTRACTS:
+    if len(picked) < n:
         raise ValueError(f"only {len(picked)} usable contracts; skipped {dict(skipped)}")
     return sorted(picked), skipped
 

@@ -17,11 +17,17 @@ Windows task runner (replaces the Makefile).   Usage:  .\tasks.ps1 <task> [optio
   eval-verified [-JudgeModel m]   Stage 3 end to end: rerank + structured answers + NLI check
   eval-stage3 [-JudgeModel m]     hybrid vs hybrid_rerank vs verified, each end to end (slow)
   eval-ablation [-JudgeModel m]   dense vs bm25 vs hybrid, each end to end (slow)
-  experiment -V2 -Group clause    compare settings on dev; groups: clause, relevance, second, rewrite, rank, chunks
+  experiment -V2 -Group clause    compare settings on dev; groups: clause, relevance, second, rewrite, rank, checks, chunks
       -Only <trial> runs one trial; stop with Ctrl+C at any time, a re-run continues
   gate -V2 -Group clause -Only <trial>      run a dev winner ONCE on the gate split
+  gate-setup -Zip C:\path\CUAD_v1.zip      once: fetch and index the 60 contracts of the second gate set
+  checker-data -Zip C:\path\CUAD_v1.zip    training data for the clause checker (training\README.md)
   promote -V2 -Group clause -Only <trial>   make a trial that passed the gate the default
   rollback                        undo the newest promotion
+  monitor -V2                     ask 24 dev questions again: has the quality dropped?
+  heal -V2                        monitor; after a drop, run the trials and the gate (add --promote to switch)
+  serve -V2                       HTTP API on http://127.0.0.1:8000 (try it at /docs); Ctrl+C stops it
+  reviews -V2                     questions that were passed on to a person
       add -Limit 5 to try 5 questions first; -Final -Split test only for the one final test run
       add -V2 to download, ingest, golden-validate, ask, cache-* or eval-* for the 100-contract set
   test | lint | check             pytest | ruff | ruff + mypy + pytest
@@ -66,7 +72,7 @@ function Invoke-Native {
 
 switch ($Task) {
     "models"       { Invoke-Native "python" (@("src\legalrag\local_models.py") + $Rest) }
-    "setup"        { Invoke-Native "uv" @("sync", "--extra", "dev", "--extra", "dense") }
+    "setup"        { Invoke-Native "uv" @("sync", "--extra", "dev", "--extra", "dense", "--extra", "api") }
     "fetch-models" { Invoke-Native "uv" (@("run", "legalrag", "fetch-models") + $Rest) }
     "doctor"       { Invoke-Native "uv" (@("run", "legalrag", "doctor") + $Rest) }
     "download"     {
@@ -74,6 +80,16 @@ switch ($Task) {
         if ($Zip) { $a += @("--zip", $Zip) }
         if ($V2) { $a += "--keep-manifest" }
         Invoke-Native "uv" ($a + $Rest)
+    }
+    "gate-setup"   {
+        if (-not $Zip) { Write-Error "usage: .\tasks.ps1 gate-setup -Zip C:\path\to\CUAD_v1.zip" }
+        $env:LEGALRAG_CONFIG = "config\settings.gate2.yaml"
+        Invoke-Native "uv" @("run", "legalrag", "download", "--keep-manifest", "--zip", $Zip)
+        Invoke-Native "uv" @("run", "legalrag", "ingest")
+    }
+    "checker-data" {
+        if (-not $Zip) { Write-Error "usage: .\tasks.ps1 checker-data -Zip C:\path\to\CUAD_v1.zip" }
+        Invoke-Native "uv" (@("run", "legalrag", "checker-data", "--zip", $Zip) + $Rest)
     }
     "ingest"       { Invoke-Native "uv" (@("run", "legalrag", "ingest") + $Rest) }
     "sample-check" { Invoke-Native "uv" (@("run", "legalrag", "check-retrieval") + $Rest) }
@@ -106,7 +122,7 @@ switch ($Task) {
         Invoke-Native "uv" ($a + $Rest)
     }
     "experiment"   {
-        if (-not $Group) { Write-Error "usage: .\tasks.ps1 experiment -V2 -Group clause|relevance|second|rewrite|rank|chunks" }
+        if (-not $Group) { Write-Error "usage: .\tasks.ps1 experiment -V2 -Group clause|relevance|second|rewrite|rank|checks|chunks" }
         $a = @("run", "legalrag", "experiment", $Group)
         if ($Only) { $a += @("--only", $Only) }
         if ($Limit -gt 0) { $a += @("--limit", $Limit) }
@@ -117,11 +133,18 @@ switch ($Task) {
         Invoke-Native "uv" @("run", "legalrag", $Task, $Group, $Only)
     }
     "rollback"     { Invoke-Native "uv" @("run", "legalrag", "rollback") }
+    { $_ -in "monitor", "heal" } {
+        $a = @("run", "legalrag", $Task)
+        if ($Limit -gt 0) { $a += @("--limit", $Limit) }
+        Invoke-Native "uv" ($a + $Rest)
+    }
+    { $_ -in "serve", "reviews" } { Invoke-Native "uv" (@("run", "legalrag", $Task) + $Rest) }
     "test"         { Invoke-Native "uv" @("run", "pytest") }
     "lint"         { Invoke-Native "uv" @("run", "ruff", "check", "."); Invoke-Native "uv" @("run", "ruff", "format", "--check", ".") }
     "check"        {
         Invoke-Native "uv" @("run", "ruff", "check", ".")
         Invoke-Native "uv" @("run", "mypy")
+        Invoke-Native "uv" @("run", "legalrag", "verify-promotions")
         Invoke-Native "uv" @("run", "pytest")
     }
     default        { Get-Help $PSCommandPath | Out-String | Write-Host }

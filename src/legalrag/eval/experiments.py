@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from math import comb
 from pathlib import Path
@@ -21,17 +21,27 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from legalrag.config import Settings, merge_settings, read_promotions
+from legalrag.config import LLMConfig, Settings, VerifierConfig, merge_settings, read_promotions
 from legalrag.errors import ConfigError
 from legalrag.eval.golden import GoldenSet, Split
 from legalrag.generation.llm_client import ChatClient, LLMResult, StructuredClient
 from legalrag.generation.prompts import PROMPT_VERSION
 from legalrag.generation.structured import ANSWER_PROMPTS
 from legalrag.generation.verified import CHECKS_VERSION
+from legalrag.retrieval.rerank import Reranker
 from legalrag.retrieval.rewrite import REWRITE_PROMPT_VERSION
+from legalrag.verify.nli import Verifier
 from legalrag.verify.relevance import RELEVANCE_PROMPTS
+from legalrag.verify.subject import RULES_VERSION
 
 TUNABLE = ("ingest", "retrieval", "rerank", "verifier", "answer")
+ADDED_LATER = (
+    ("verifier", "second_model"),
+    ("verifier", "check_subject"),
+    ("rerank", "blend"),
+    ("answer", "exact_quotes"),
+    ("answer", "second_look"),
+)
 BASELINE = "baseline"
 Goal = Literal["accuracy", "safety"]
 MIN_RISKY_PER_RIGHT = 2  # a safety trial must remove at least this many risky answers per right one
@@ -84,6 +94,21 @@ def apply_trial(settings: Settings, trial: Trial) -> Settings:
     return changed
 
 
+def _contains(whole: object, part: object) -> bool:
+    if isinstance(whole, dict) and isinstance(part, dict):
+        return all(k in whole and _contains(whole[k], v) for k, v in part.items())
+    return whole == part
+
+
+def open_trials(trials: Sequence[Trial], promotions: Sequence[dict[str, Any]]) -> list[Trial]:
+    """Trials that are not part of the current settings yet, by name or inside a promoted bundle."""
+    current: dict[str, Any] = {}
+    for entry in promotions:
+        current = merge_settings(current, entry["set"])
+    names = {e["name"] for e in promotions}
+    return [t for t in trials if t.name not in names and not _contains(current, t.overrides)]
+
+
 def _digest(value: object) -> str:
     text = json.dumps(value, sort_keys=True, default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
@@ -98,21 +123,25 @@ def trial_key(
 ) -> str:
     """Everything that can change a result; a finished trial with the same key is reused."""
     sections = {s: getattr(settings, s).model_dump(mode="json") for s in TUNABLE}
-    if not settings.verifier.second_model:  # off: keep the keys of runs made before it existed
-        del sections["verifier"]["second_model"]
-    if not settings.rerank.blend:
-        del sections["rerank"]["blend"]
+    for section, name in ADDED_LATER:  # still off: keep the keys of runs made before it existed
+        if not sections[section][name]:
+            del sections[section][name]
     return _digest(
         {
             "settings": sections,
             "embedding": settings.embedding.model_dump(mode="json"),
-            "llm": settings.llm.model_dump(mode="json"),
+            "llm": llm_identity(settings.llm),
             "prompts": [
                 ANSWER_PROMPTS[settings.answer.prompt],
                 RELEVANCE_PROMPTS[settings.verifier.relevance_prompt],
                 PROMPT_VERSION,
                 REWRITE_PROMPT_VERSION,
                 CHECKS_VERSION,
+                *(
+                    [RULES_VERSION]
+                    if settings.verifier.check_subject or settings.answer.exact_quotes
+                    else []
+                ),
             ],
             "golden": golden_hash,
             "corpus": corpus_version,
@@ -120,6 +149,13 @@ def trial_key(
             **({} if split == "dev" else {"split": split}),
         }
     )
+
+
+def llm_identity(cfg: LLMConfig) -> dict[str, Any]:
+    identity = cfg.model_dump(mode="json")
+    if not cfg.revision:  # keep the keys of runs made before revisions were tracked
+        del identity["revision"]
+    return identity
 
 
 def split_only(golden: GoldenSet, split: Split, limit: int | None) -> GoldenSet:
@@ -130,6 +166,19 @@ def split_only(golden: GoldenSet, split: Split, limit: int | None) -> GoldenSet:
     if limit and limit < len(questions):
         questions = [questions[i * len(questions) // limit] for i in range(limit)]
     return golden.model_copy(update={"questions": questions})
+
+
+def read_partial(path: Path) -> Iterator[dict[str, Any]]:
+    """Rows of a cache file; a line cut off when a run was stopped is skipped."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict) and "key" in row and ("result" in row or "score" in row):
+            yield row
 
 
 class CachedLLM:
@@ -145,13 +194,8 @@ class CachedLLM:
         self._stored: dict[str, dict[str, Any]] = {}
         self.calls = self.replayed = 0
         self.llm_ms = 0.0
-        if path.exists():
-            for line in path.read_text(encoding="utf-8").splitlines():
-                try:
-                    row = json.loads(line)
-                    self._stored[row["key"]] = row["result"]
-                except (json.JSONDecodeError, KeyError):
-                    continue  # a line cut off when a run was stopped
+        for row in read_partial(path):
+            self._stored[row["key"]] = row["result"]
 
     def reset_counters(self) -> None:
         self.calls = self.replayed = 0
@@ -176,6 +220,66 @@ class CachedLLM:
                 handle.write(json.dumps({"key": key, "result": self._stored[key]}) + "\n")
         self.llm_ms += result.latency_ms
         return result
+
+
+class ScoreStore:
+    """Reranker and entailment scores on disk: a trial recomputes only what it changed."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._stored: dict[str, float] = {}
+        for row in read_partial(path):
+            self._stored[row["key"]] = row["score"]
+
+    def scores(
+        self,
+        identity: dict[str, Any],
+        items: Sequence[Sequence[str]],
+        compute: Callable[[list[int]], list[float]],
+    ) -> list[float]:
+        """Scores of ``items`` in order; ``compute`` gets the positions that are missing."""
+        keys = [
+            hashlib.sha256(json.dumps([identity, list(i)], sort_keys=True).encode()).hexdigest()
+            for i in items
+        ]
+        missing = [i for i, key in enumerate(keys) if key not in self._stored]
+        if missing:
+            new = dict(zip((keys[i] for i in missing), compute(missing), strict=True))
+            self._stored.update(new)
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            with self._path.open("a", encoding="utf-8", newline="\n") as handle:
+                handle.writelines(json.dumps({"key": k, "score": s}) + "\n" for k, s in new.items())
+        return [self._stored[key] for key in keys]
+
+
+class CachedReranker:
+    def __init__(self, inner: Reranker, store: ScoreStore, max_length: int) -> None:
+        self._inner, self._store = inner, store
+        self._identity = {"model": inner.name, "max_length": max_length}
+        self.name = inner.name
+
+    def score(self, query: str, texts: Sequence[str]) -> list[float]:
+        return self._store.scores(
+            self._identity,
+            [(query, t) for t in texts],
+            lambda missing: self._inner.score(query, [texts[i] for i in missing]),
+        )
+
+
+class CachedVerifier:
+    def __init__(self, inner: Verifier, store: ScoreStore, cfg: VerifierConfig) -> None:
+        self._inner, self._store = inner, store
+        self._identity = {
+            "model": inner.name, "max_length": cfg.max_length, "window": cfg.window_chars,
+        }  # fmt: skip
+        self.name = inner.name
+
+    def entailment(self, pairs: Sequence[tuple[str, str]]) -> list[float]:
+        return self._store.scores(
+            self._identity,
+            pairs,
+            lambda missing: self._inner.entailment([pairs[i] for i in missing]),
+        )
 
 
 # --------------------------------------------------------------------------- scoring
@@ -296,6 +400,84 @@ def compare(
     else:
         verdict = "PROMISING: better, but could be luck"
     return Comparison(gained, lost, added, removed, p_right, p_risky, verdict)
+
+
+# --------------------------------------------------------------------------- drift
+
+
+@dataclass(frozen=True)
+class Drift:
+    n: int
+    changed: list[str]  # questions whose outcome (right / risky / withheld) is not the recorded one
+    comparison: Comparison
+    dropped: bool
+
+
+def outcome(record: dict[str, Any]) -> str:
+    if record["status"] == "llm_error":
+        return "error"
+    return "right" if is_right(record) else "risky" if is_risky(record) else "withheld"
+
+
+def find_drift(recorded: Sequence[dict[str, Any]], fresh: Sequence[dict[str, Any]]) -> Drift:
+    """Compare a fresh run of some questions with their recorded results.
+
+    One new false answer counts as a drop. So does losing several right answers or gaining several
+    risky ones. The two are not netted: a model that stopped answering shows nothing risky either.
+    """
+    by_id = {r["id"]: r for r in recorded}
+    base = [by_id[r["id"]] for r in fresh]
+    result = compare(base, fresh)
+    old, new = score(base), score(fresh)
+    several = max(2, len(fresh) // 30)
+    return Drift(
+        n=len(fresh),
+        changed=[a["id"] for a, b in zip(base, fresh, strict=True) if outcome(a) != outcome(b)],
+        comparison=result,
+        dropped=new.false_answers > old.false_answers
+        or new.llm_errors > old.llm_errors
+        or old.right - new.right >= several
+        or new.risky - old.risky >= several,
+    )
+
+
+def settle(
+    recorded: Sequence[dict[str, Any]],
+    fresh: Sequence[dict[str, Any]],
+    again: Sequence[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Give changed questions the benefit of a second answer, except for false answers.
+
+    Even at temperature 0 Ollama's reply depends on what it handled before: 10 of 131 dev outcomes
+    differed between two runs of the same system. Only what is worse both times is a real change.
+    """
+    known = {r["id"]: outcome(r) for r in recorded}
+    second = {r["id"]: r for r in again}
+
+    def pick(first: dict[str, Any]) -> dict[str, Any]:
+        other = second.get(first["id"], first)
+        if score([first]).false_answers:
+            return first
+        same_again = outcome(other) == known[first["id"]]
+        return other if same_again or score([other]).false_answers else first
+
+    return [pick(r) for r in fresh]
+
+
+def unproven_promotions(
+    entries: Sequence[dict[str, Any]], gate_rows: Sequence[dict[str, Any]]
+) -> list[str]:
+    """Promoted settings without a matching PASS on the gate split (hand edits, for example)."""
+    passed = {
+        (r["trial"], r["key"], json.dumps(r["overrides"], sort_keys=True))
+        for r in gate_rows
+        if str(r["verdict"]).startswith("PASS")
+    }
+    return [
+        str(e["name"])
+        for e in entries
+        if (e["name"], e.get("gate_key"), json.dumps(e["set"], sort_keys=True)) not in passed
+    ]
 
 
 # --------------------------------------------------------------------------- gate and promotion
@@ -436,6 +618,11 @@ def append_ledger(path: Path, row: dict[str, Any]) -> None:
     if any((r := json.loads(x))["key"] == identity[0] and r["baseline_key"] == identity[1]
            for x in lines):  # fmt: skip
         return
+    append_row(path, row)
+
+
+def append_row(path: Path, row: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(row) + "\n")
 

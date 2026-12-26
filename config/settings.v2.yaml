@@ -7,3 +7,4 @@ paths:
 
 eval:
   golden_path: golden/golden_v2.yaml
+  gate_settings: config/settings.gate2.yaml   # the gate split of golden_v2 is used up (3 candidates)

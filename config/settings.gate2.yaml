@@ -1,0 +1,9 @@
+# The second gate set: its own contracts and questions, otherwise exactly the v2 settings (promoted
+# ones included). `legalrag gate` reads it by itself; nothing is ever tuned here.
+extends: settings.v2.yaml
+
+paths:
+  data_dir: data_gate2
+
+eval:
+  golden_path: golden/golden_gate2.yaml

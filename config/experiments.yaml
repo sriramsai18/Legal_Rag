@@ -53,6 +53,31 @@ rank:                                    # 3b. on dev the reranker pushed 12 fou
     why: The blended top 8 holds the right clause more often, but adds distracting ones.
     set: {rerank: {blend: true}, retrieval: {top_k: 8}}
 
+checks:                                  # 3c. rules in code, tuned on 294 dev statements; they only withhold
+  rules:
+    why: Show only the contract's own words, and only if they mention what was asked about.
+    goal: safety
+    set: {answer: {exact_quotes: true}, verifier: {check_subject: true}}
+  rules-blend:
+    why: Blending finds more clauses but let false answers through; the rules may stop those.
+    set: {answer: {exact_quotes: true}, verifier: {check_subject: true}, rerank: {blend: true}}
+  rules-blend-top8:
+    why: Eight excerpts instead of five, now that the rules can stop distracting clauses.
+    set:
+      answer: {exact_quotes: true}
+      verifier: {check_subject: true}
+      rerank: {blend: true}
+      retrieval: {top_k: 8}
+  rules-blend-again:
+    why: If nothing is accepted, look once more in the next five excerpts and check again.
+    set:
+      answer: {exact_quotes: true, second_look: true}
+      verifier: {check_subject: true}
+      rerank: {blend: true}
+  rules-plain:
+    why: Ask in plain language, the way one would brief a person.
+    set: {answer: {exact_quotes: true, prompt: answer-v4-plain}, verifier: {check_subject: true}}
+
 chunks:                                  # 4. slowest: each trial embeds all 100 contracts again
   chunks-1200:
     why: Smaller chunks hold one clause each, so there are fewer neighbours.

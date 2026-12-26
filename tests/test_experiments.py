@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -21,19 +22,26 @@ from legalrag.config import (
 from legalrag.errors import ConfigError, LLMError
 from legalrag.eval.experiments import (
     CachedLLM,
+    CachedReranker,
+    ScoreStore,
     Trial,
     append_ledger,
     apply_trial,
     compare,
+    find_drift,
     gate_verdict,
     load_trials,
     mcnemar_p,
+    open_trials,
     promote,
     render_group,
     rollback,
     score,
+    settle,
     split_only,
     trial_key,
+    unproven_promotions,
+    write_promotions,
 )
 from legalrag.eval.golden import load_golden, save_golden
 from legalrag.generation.llm_client import LLMResult
@@ -42,6 +50,7 @@ from legalrag.generation.verified import Stage3, answer_verified
 from legalrag.ingest.download_cuad import write_manifest
 from legalrag.retrieval.rerank import retrieve_reranked
 from legalrag.retrieval.rewrite import rewrite_query
+from legalrag.verify.nli import is_verbatim
 from legalrag.verify.quotes import check_quote, complete_quote
 from legalrag.verify.relevance import check_relevance
 from tests.conftest import MiniCorpus
@@ -50,7 +59,7 @@ from tests.test_stage3 import TITLES, JsonLLM, KeywordVerifier, WordReranker, la
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPERIMENTS = ROOT / "config" / "experiments.yaml"
-GROUPS = ("clause", "relevance", "second", "rewrite", "rank", "chunks")
+GROUPS = ("clause", "relevance", "second", "rewrite", "rank", "checks", "chunks")
 
 CLAUSE = (
     "9.1 Assignment. Subject to Section 4, either party may assign this Agreement to Acme Inc. or "
@@ -93,19 +102,32 @@ def test_paraphrases_are_not_quotes() -> None:
 
 def test_every_shipped_trial_is_valid_and_changes_something() -> None:
     settings = load_settings(ROOT / "config" / "settings.v2.yaml")
-    promoted = {e["name"] for e in read_promotions(ROOT / "config" / "promoted.yaml")}
-    names: list[str] = []
-    keys = {trial_key(settings, "g", "c", None)}
+    promotions = read_promotions(ROOT / "config" / "promoted.yaml")
+    baseline = trial_key(settings, "g", "c", None)
+    shipped = [t for group in GROUPS for t in load_trials(EXPERIMENTS, group)]
+    assert len({t.name for t in shipped}) == len(shipped)
+    assert len({json.dumps(t.overrides, sort_keys=True) for t in shipped}) == len(shipped)
     for group in GROUPS:
-        for trial in load_trials(EXPERIMENTS, group):
-            if trial.name in promoted:
-                continue  # part of the baseline now
+        for trial in open_trials(load_trials(EXPERIMENTS, group), promotions):
             changed = apply_trial(settings, trial)
-            names.append(trial.name)
-            keys.add(trial_key(changed, "g", "c", None))
+            assert trial_key(changed, "g", "c", None) != baseline
             own_index = changed.index_dir != settings.index_dir
             assert own_index == (group == "chunks")
-    assert len(names) == len(set(names)) and len(keys) == len(names) + 1
+
+
+def test_trials_inside_a_promoted_bundle_are_not_run_again() -> None:
+    def trial(name: str, **overrides: Any) -> Trial:
+        return Trial(name=name, why="w", set=overrides)
+
+    trials = [
+        trial("bundle", rerank={"blend": True}, answer={"exact_quotes": True}),
+        trial("part", rerank={"blend": True}),
+        trial("other-value", rerank={"blend": False}),
+        trial("larger", rerank={"blend": True}, retrieval={"top_k": 8}),
+    ]
+    assert open_trials(trials, []) == trials
+    promoted = [{"name": "bundle", "set": trials[0].overrides}]
+    assert [t.name for t in open_trials(trials, promoted)] == ["other-value", "larger"]
 
 
 @pytest.mark.parametrize(
@@ -216,15 +238,16 @@ def test_safety_goal_accepts_a_fair_price(base: str, trial: str, dev: str, gate:
         assert compare(a, b).verdict.startswith("TRADE-OFF")  # other trials keep the old rule
 
 
-def test_second_check_does_not_change_the_keys_of_earlier_runs() -> None:
-    settings = Settings.model_validate(load_settings(ROOT / "config" / "settings.v2.yaml"))
+def test_second_check_does_not_change_the_keys_of_earlier_runs(tmp_path: Path) -> None:
+    config = shutil.copytree(ROOT / "config", tmp_path / "config")  # as it was before this run
+    write_promotions(config / "promoted.yaml", read_promotions(config / "promoted.yaml")[:1])
+    settings = load_settings(config / "settings.v2.yaml")
     with_second = settings.model_copy(deep=True)
     with_second.verifier.second_model = "other"
     assert trial_key(settings, "g", "c", None) != trial_key(with_second, "g", "c", None)
     rows = [json.loads(x) for x in (ROOT / "reports/experiments/ledger.jsonl").read_text(
         encoding="utf-8").splitlines()]  # fmt: skip
     win = next(r for r in rows if r["trial"] == "complete-quotes" and r["verdict"][:3] == "WIN")
-    settings.answer = AnswerConfig(complete_quotes=True)
     corpus = json.loads((ROOT / "reports/verified-dev-v2.json").read_text(encoding="utf-8"))
     version = corpus["meta"]["corpus_version"]
     assert trial_key(settings, win["golden"], version, None) == win["key"]
@@ -283,6 +306,62 @@ def test_blend_keeps_a_clause_the_reranker_buries(mini_corpus: MiniCorpus) -> No
     assert ids(False) == [*searched[1:], searched[0]]
     assert sorted(ids(True)) == sorted(searched)
     assert ids(True).index(searched[0]) < n - 1
+
+
+@pytest.mark.parametrize(
+    ("recorded", "fresh", "dropped"),
+    [
+        ("RRWN", "RRWN", False),
+        ("RRRN", "RRWN", False),  # one flip may be noise
+        ("RRRN", "RWWN", True),
+        ("RRON", "RWON", False),
+        ("RROON", "WWWWN", True),  # a silent model shows nothing risky, and is still broken
+        ("RRN", "RRF", True),  # one new false answer is enough
+    ],
+)
+def test_drift(recorded: str, fresh: str, dropped: bool) -> None:
+    a, b = runs(recorded, fresh)
+    drift = find_drift(a, b)
+    assert drift.dropped is dropped
+    assert len(drift.changed) == sum(x != y for x, y in zip(recorded, fresh, strict=True))
+
+
+@pytest.mark.parametrize(
+    ("again", "dropped"),
+    [
+        ("RRRN", False),  # the second answers are fine: it was noise
+        ("RWWN", True),  # worse both times
+        ("RRRF", True),  # a false answer on the second try counts as well
+    ],
+)
+def test_a_drop_must_show_up_twice(again: str, dropped: bool) -> None:
+    recorded, fresh = runs("RRRN", "RWWN")
+    _, second = runs("RRRN", again)
+    assert find_drift(recorded, fresh).dropped
+    assert find_drift(recorded, settle(recorded, fresh, second)).dropped is dropped
+
+
+def test_a_false_answer_gets_no_second_chance() -> None:
+    recorded, fresh = runs("RRN", "RRF")
+    assert find_drift(recorded, settle(recorded, fresh, recorded)).dropped
+
+
+def test_hand_edited_promotions_are_noticed() -> None:
+    entries = read_promotions(ROOT / "config" / "promoted.yaml")
+    rows = [json.loads(x) for x in (ROOT / "reports/experiments/gate.jsonl").read_text(
+        encoding="utf-8").splitlines()]  # fmt: skip
+    assert unproven_promotions(entries, rows) == []
+    edited = [{**entries[0], "set": {"answer": {"complete_quotes": True, "rewrite_query": True}}}]
+    assert unproven_promotions(edited, rows) == [entries[0]["name"]]
+    failed = [{**r, "verdict": "FAIL"} for r in rows]
+    assert len(unproven_promotions(entries, failed)) == len(entries)
+
+
+def test_a_replaced_model_gets_new_keys() -> None:
+    settings = Settings.model_validate(load_settings(ROOT / "config" / "settings.v2.yaml"))
+    before = trial_key(settings, "g", "c", None)
+    settings.llm.revision = "abc"
+    assert trial_key(settings, "g", "c", None) != before
 
 
 def test_a_cut_condition_is_risky_not_right() -> None:
@@ -348,6 +427,47 @@ def test_llm_replies_are_replayed_only_for_identical_requests(tmp_path: Path) ->
     assert client.calls == 5
 
 
+def test_exact_quotes_show_the_contract_or_nothing(mini_corpus: MiniCorpus) -> None:
+    clause = r"State\s+of\s+Texas"
+    text = next(c.text for c in mini_corpus.chunks if re.search(clause, c.text))
+    quote = next(s for s in " ".join(text.split()).split(". ") if "State of Texas" in s)
+    words = quote.split()
+    near = " ".join(["The", *words[1:]])  # one changed word
+    for written, shown in ((quote, True), (near, True), ("Texas law governs.", False)):
+        llm = JsonLLM(lambda _u, w=written: [(w, clause)])
+        plain = ask_with(mini_corpus, llm, AnswerConfig())
+        assert plain.status == "ok" and plain.statements[0].text == written
+        strict = ask_with(mini_corpus, llm, AnswerConfig(exact_quotes=True))
+        assert (strict.status == "ok") is shown
+        if shown:
+            assert " ".join(words[1:-1]) in strict.statements[0].text
+            assert is_verbatim(text, strict.statements[0].text)
+        else:
+            assert strict.statements[0].withheld_because == "not the contract's own words"
+
+
+def test_scores_are_computed_once(tmp_path: Path) -> None:
+    class Counting(WordReranker):
+        seen = 0
+
+        def score(self, query: str, texts: Any) -> list[float]:
+            self.seen += len(texts)
+            return super().score(query, texts)
+
+    path, inner = tmp_path / "scores.jsonl", Counting()
+    texts = ["law of Ohio", "a fee", "law"]
+    expected = WordReranker().score("law of Ohio", texts)
+    cached = CachedReranker(inner, ScoreStore(path), 512)
+    assert cached.score("law of Ohio", texts[:2]) == expected[:2]
+    assert cached.score("law of Ohio", texts) == expected and inner.seen == 3
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write('{"key": "cut')  # a run stopped in the middle of a line
+    again = CachedReranker(inner, ScoreStore(path), 512)
+    assert again.score("law of Ohio", texts[::-1]) == expected[::-1] and inner.seen == 3
+    assert CachedReranker(inner, ScoreStore(path), 256).score("law of Ohio", texts) == expected
+    assert inner.seen == 6  # another setting is another score
+
+
 def ask_with(corpus: MiniCorpus, llm: JsonLLM, answer: AnswerConfig) -> Any:
     stage3 = Stage3(WordReranker(), KeywordVerifier(), RerankConfig(), VerifierConfig(), answer)
     question = "Which law governs this agreement?"
@@ -374,7 +494,8 @@ def test_triage_schema_asks_for_topics_before_statements() -> None:
     assert "excerpt_topics" not in answer_schema(["C1"])["properties"]
     reply = {"excerpt_topics": [], "statements": [{"excerpt_ids": ["C1"], "statement": "S."}]}
     assert len(parse_structured(json.dumps(reply), ["C1"])) == 1
-    assert set(ANSWER_PROMPTS) == {"answer-v2", "answer-v3-verbatim", "answer-v3-triage"}
+    shipped = {"answer-v2", "answer-v3-verbatim", "answer-v3-triage", "answer-v4-plain"}
+    assert set(ANSWER_PROMPTS) == shipped
 
 
 class Reply:
@@ -398,7 +519,9 @@ def test_relevance_v2_verdict_is_parsed() -> None:
     assert check_relevance(verdict, "q", "s", "relevance-v2").answers_question is False
 
 
+@pytest.mark.parametrize("own_gate_set", [False, True])
 def test_experiment_gate_promote_and_rollback_end_to_end(
+    own_gate_set: bool,
     mini_corpus: MiniCorpus,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -410,7 +533,8 @@ def test_experiment_gate_promote_and_rollback_end_to_end(
     dev = mini_golden()
     gate = [q.model_copy(update={"id": f"gate-{q.id}", "split": "gate"}) for q in dev.questions]
     both = dev.model_copy(update={"questions": [*dev.questions, *gate]})
-    save_golden(both, tmp_path / "golden.yaml")
+    save_golden(dev if own_gate_set else both, tmp_path / "golden.yaml")
+    save_golden(both.model_copy(update={"questions": gate}), tmp_path / "golden_gate.yaml")
     config = {
         "promotions": "promoted.yaml",
         "paths": {"data_dir": str(data)},
@@ -420,8 +544,10 @@ def test_experiment_gate_promote_and_rollback_end_to_end(
         "eval": {
             "golden_path": str(tmp_path / "golden.yaml"),
             "reports_dir": str(tmp_path / "reports"),
+            "gate_settings": str(tmp_path / "gate.yaml") if own_gate_set else None,
         },
     }
+    own = {"extends": "settings.yaml", "eval": {"golden_path": str(tmp_path / "golden_gate.yaml")}}
     trials = {
         "g": {
             "quotes": {"why": "w", "set": {"answer": {"complete_quotes": True}}},
@@ -429,8 +555,8 @@ def test_experiment_gate_promote_and_rollback_end_to_end(
         }
     }
     nothing: dict[str, Any] = {"promoted": []}
-    files = (("settings.yaml", config), ("trials.yaml", trials), ("promoted.yaml", nothing))
-    for name, body in files:
+    files = {"settings.yaml": config, "trials.yaml": trials, "promoted.yaml": nothing}
+    for name, body in {**files, "gate.yaml": own}.items():
         (tmp_path / name).write_text(yaml.safe_dump(body), encoding="utf-8")
 
     class Client(JsonLLM):
@@ -458,7 +584,7 @@ def test_experiment_gate_promote_and_rollback_end_to_end(
 
     spans = aligned_spans(mini_corpus)
     monkeypatch.setattr(cli, "OpenAICompatibleClient", Client)
-    monkeypatch.setattr(cli, "_stage3", fake_stage3)
+    monkeypatch.setattr(cli, "build_stage3", fake_stage3)
     monkeypatch.setattr(cli, "validate_golden", lambda *_: [])
     monkeypatch.setattr(cli, "load_cuad", lambda _p: None)
     monkeypatch.setattr(cli, "load_aligned_spans", lambda _s: spans)
@@ -507,6 +633,21 @@ def test_experiment_gate_promote_and_rollback_end_to_end(
     assert cli.main(["promote", "g", "quotes", *where]) == 0
     assert load_settings(tmp_path / "settings.yaml").answer.complete_quotes
     assert cli.main([*command, "--only", "quotes"]) == 0
-    assert "part of the baseline now" in capsys.readouterr().out
+    assert "already part of the current settings" in capsys.readouterr().out
+
+    # Nothing changed, so there is no drop; heal stops there and leaves the settings alone.
+    monkeypatch.setattr(cli, "model_digest", lambda *_: "digest-1")
+    capsys.readouterr()
+    assert cli.main(["monitor", *where[:2], "--limit", "3"]) == 0
+    assert "no drop" in capsys.readouterr().out
+    before = (tmp_path / "promoted.yaml").read_text(encoding="utf-8")
+    assert cli.main(["heal", *where, "--groups", "g", "--limit", "3"]) == 0
+    # The model breaks: it now answers everything with nothing, so right answers disappear.
+    monkeypatch.setattr(Client, "answer", staticmethod(lambda _user: []))
+    monkeypatch.setattr(cli, "model_digest", lambda *_: "digest-2")
+    assert cli.main(["heal", *where, "--groups", "g", "--limit", "9"]) == 1
+    healed = capsys.readouterr().out
+    assert "QUALITY DROPPED" in healed and "has changed" in healed
+    assert (tmp_path / "promoted.yaml").read_text(encoding="utf-8") == before
     assert cli.main(["rollback", "--promoted", str(tmp_path / "promoted.yaml")]) == 0
     assert not load_settings(tmp_path / "settings.yaml").answer.complete_quotes

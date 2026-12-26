@@ -7,7 +7,11 @@ import pytest
 
 from legalrag.config import LLMConfig
 from legalrag.errors import ConfigError, LLMError
-from legalrag.generation.llm_client import OpenAICompatibleClient, strip_reasoning
+from legalrag.generation.llm_client import (
+    _UNLOAD_EVERY,
+    OpenAICompatibleClient,
+    strip_reasoning,
+)
 
 MESSAGES = [{"role": "user", "content": "hi"}]
 
@@ -170,3 +174,39 @@ def test_reasoning_only_output_is_an_error() -> None:
     )
     with pytest.raises(LLMError, match="only reasoning"):
         _client(httpx.MockTransport(lambda r: reply), []).complete(MESSAGES)
+
+
+@pytest.mark.parametrize(
+    ("base_url", "status", "unloads"),
+    [
+        ("http://127.0.0.1:11434/v1", 200, 3),
+        ("http://localhost:1234/v1", 404, 1),  # not Ollama: asked once, then left alone
+        ("https://llm.example.com/v1", 200, 0),  # somebody else's server is never touched
+    ],
+)
+def test_a_local_model_is_unloaded_now_and_then_to_free_memory(
+    base_url: str, status: int, unloads: int
+) -> None:
+    unloaded: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/generate":
+            unloaded.append(json.loads(request.content))
+            return httpx.Response(status, json={})
+        return _ok()
+
+    cfg = LLMConfig(base_url=base_url, model="m")
+    client = OpenAICompatibleClient(cfg, transport=httpx.MockTransport(handler))
+    assert all(client.complete(MESSAGES).text == "answer [C1]" for _ in range(3 * _UNLOAD_EVERY))
+    assert unloaded == [{"model": "m", "keep_alive": 0}] * unloads
+
+
+def test_a_failed_unload_does_not_fail_the_question() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/generate":
+            raise httpx.ConnectError("gone")
+        return _ok()
+
+    cfg = LLMConfig(base_url="http://localhost:11434/v1", model="m")
+    client = OpenAICompatibleClient(cfg, transport=httpx.MockTransport(handler))
+    assert all(client.complete(MESSAGES).text == "answer [C1]" for _ in range(_UNLOAD_EVERY))

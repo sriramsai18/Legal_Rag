@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 _TOKEN_RE = re.compile(r"[a-z0-9$%]+")
 _ABBREVIATION_RE = re.compile(
@@ -31,6 +32,10 @@ _LEAD_IN_RE = re.compile(
     re.IGNORECASE,
 )
 MAX_COMPLETED_CHARS = 1800
+_MIN_BLOCK = 3  # shorter runs of equal words are coincidence
+_MIN_SHARED = 0.85
+_MAX_STRETCH = 1.4
+_MAX_LOST_START = 90  # characters before the first equal words that may belong to the sentence
 
 
 @dataclass(frozen=True)
@@ -45,7 +50,8 @@ class QuoteCheck:
         return self.full_start < self.start or self.full_end > self.end
 
 
-def _locate(source: str, quote: str) -> tuple[int, int] | None:
+def locate_quote(source: str, quote: str) -> tuple[int, int] | None:
+    """Where the quote's words stand in ``source``, ignoring case, spacing and punctuation."""
     wanted = _TOKEN_RE.findall(quote.lower())
     tokens = list(_TOKEN_RE.finditer(source.lower()))
     words = [t.group() for t in tokens]
@@ -78,18 +84,22 @@ def _sentence_end(source: str, start: int, pos: int) -> int:
         pos = stop.end()
 
 
-def _sentence_start(source: str, pos: int) -> int:
-    """``pos``, or the start of the sentence if the skipped part contains a condition."""
+def _sentence_begin(source: str, pos: int) -> int:
     stops = [m.end() for m in _STOP_RE.finditer(source, 0, pos) if _is_stop(source, m.start())]
     blank = source.rfind("\n\n", 0, pos)
     begin = max([0, blank + 2 if blank >= 0 else 0, *stops])
-    begin += len(source[begin:pos]) - len(source[begin:pos].lstrip())
+    return begin + len(source[begin:pos]) - len(source[begin:pos].lstrip())
+
+
+def _sentence_start(source: str, pos: int) -> int:
+    """``pos``, or the start of the sentence if the skipped part contains a condition."""
+    begin = _sentence_begin(source, pos)
     return begin if _LEAD_IN_RE.search(source, begin, pos) else pos
 
 
 def check_quote(source: str, quote: str) -> QuoteCheck | None:
     """None when ``quote`` is not word for word in ``source``."""
-    found = _locate(source, quote)
+    found = locate_quote(source, quote)
     if found is None:
         return None
     start, end = found
@@ -107,3 +117,64 @@ def complete_quote(source: str, quote: str) -> str | None:
         return None
     text = " ".join(source[check.full_start : check.full_end].split())
     return text if len(text) <= MAX_COMPLETED_CHARS else None
+
+
+_NUMBERING_RE = re.compile(
+    r"^\s*(?:\(?(?:\d+(?:\.\d+)*|[a-z]|[ivx]+)[.)]\)?|\d+(?:\.\d+)+)\s+", re.IGNORECASE
+)
+
+
+def without_number(text: str) -> str:
+    """The clause without its leading number: "13. Neither Party ..." confuses a small judge."""
+    return _NUMBERING_RE.sub("", text, count=1)
+
+
+def complete_list(source: str, quote: str) -> str | None:
+    """A lead-in such as "the following insurance:" together with the list that follows it.
+
+    The list ends at the first full stop. None if there is no list here or it is too long to show.
+    """
+    found = locate_quote(source, quote)
+    if found is None:
+        return None
+    start, end = found
+    while end < len(source) and source[end] in " :;,.()\n-":
+        end += 1
+    stop = next(
+        (
+            m
+            for m in _STOP_RE.finditer(source, end)
+            if source[m.start()] == "." and _is_stop(source, m.start())
+        ),
+        None,
+    )
+    if stop is None:  # the chunk ends inside the list, so part of it would be missing
+        return None
+    text = " ".join(source[start : stop.end()].split())
+    return text if len(text) <= MAX_COMPLETED_CHARS else None
+
+
+def snap_quote(source: str, text: str) -> str | None:
+    """The contract's own words for a nearly word-for-word copy, or None if ``text`` is no copy.
+
+    Small models drop a clause number, join two sentences or change a word. Showing the source text
+    instead means that a displayed sentence is never misquoted.
+    """
+    tokens = list(_TOKEN_RE.finditer(source.lower()))
+    wanted = _TOKEN_RE.findall(text.lower())
+    if not wanted:
+        return None
+    matcher = SequenceMatcher(None, [t.group() for t in tokens], wanted, autojunk=False)
+    blocks = [b for b in matcher.get_matching_blocks() if b.size >= min(_MIN_BLOCK, len(wanted))]
+    if not blocks or sum(b.size for b in blocks) < _MIN_SHARED * len(wanted):
+        return None
+    first, last = blocks[0].a, blocks[-1].a + blocks[-1].size - 1
+    if last - first + 1 > _MAX_STRETCH * len(wanted):
+        return None  # the parts are far apart: the model joined different sentences
+    start, end = tokens[first].start(), tokens[last].end()
+    begin = _sentence_begin(source, start)
+    if start - begin <= _MAX_LOST_START:  # a changed first word is not part of an equal block
+        start = begin
+    closing = re.match(r"[\"'\u201d\u2019)\]]*[.;:]?", source[end:])
+    end += closing.end() if closing else 0
+    return " ".join(source[start:end].split())

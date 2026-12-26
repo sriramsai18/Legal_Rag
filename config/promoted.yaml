@@ -6,3 +6,12 @@ promoted:
   set:
     answer:
       complete_quotes: true
+- name: rules-blend
+  gate_key: ef5e4d74d490
+  set:
+    answer:
+      exact_quotes: true
+    verifier:
+      check_subject: true
+    rerank:
+      blend: true

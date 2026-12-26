@@ -6,8 +6,10 @@ import argparse
 import json
 import sys
 import time
+import zipfile
 from collections import Counter
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,44 +20,58 @@ from legalrag.cache.semantic import (
     SemanticCache,
     clear_cache,
     closest_pairs,
-    make_fingerprint,
 )
 from legalrag.config import Settings, load_settings, read_promotions
 from legalrag.doctor import run_doctor
 from legalrag.errors import ConfigError, LegalRagError, LLMError
+from legalrag.eval import build_gate2
 from legalrag.eval.build_golden import build_golden, render_review
 from legalrag.eval.build_golden_v2 import (
     build_golden_v2,
     pdf_text_ratios,
     select_contracts,
 )
+from legalrag.eval.checker_data import build_checker_data, load_wordings
 from legalrag.eval.experiments import (
     BASELINE,
+    TUNABLE,
     CachedLLM,
+    CachedReranker,
+    CachedVerifier,
+    Drift,
     Goal,
+    ScoreStore,
     Trial,
     append_ledger,
+    append_row,
     apply_trial,
     compare,
+    find_drift,
     find_row,
     gate_verdict,
+    llm_identity,
     load_trials,
+    open_trials,
+    outcome,
     promote,
+    read_rows,
     render_gate,
     render_group,
     rollback,
     score,
+    settle,
     split_only,
     trial_key,
+    unproven_promotions,
 )
 from legalrag.eval.golden import Split, golden_hash, load_golden, save_golden, validate_golden
 from legalrag.eval.judge import Judge
 from legalrag.eval.report import write_report
 from legalrag.eval.runner import ALL_ARMS, STAGE3_ARMS, RunOptions, run_eval
+from legalrag.eval.similar import near_copies
 from legalrag.generation.answer import AnswerResult, answer_question
 from legalrag.generation.llm_client import OpenAICompatibleClient
-from legalrag.generation.prompts import PROMPT_VERSION
-from legalrag.generation.verified import CHECKS_VERSION, Stage3, answer_verified
+from legalrag.generation.verified import answer_verified
 from legalrag.ingest.align_cuad import chunk_hits_gold, load_cuad
 from legalrag.ingest.download_cuad import (
     build_manifest,
@@ -71,10 +87,8 @@ from legalrag.local_models import models_to_json, render_table, scan_all
 from legalrag.pipeline import ingest_corpus, load_aligned_spans, load_retriever
 from legalrag.retrieval.dense import Embedder, build_embedder
 from legalrag.retrieval.index import META_FILE, IndexMeta
-from legalrag.retrieval.rerank import CrossEncoderReranker
-from legalrag.retrieval.rewrite import REWRITE_PROMPT_VERSION
+from legalrag.runtime import answer_fingerprint, build_cache, build_stage3, second_clients
 from legalrag.schemas import RetrievalMode
-from legalrag.verify.nli import NLIVerifier
 
 
 def _settings(args: argparse.Namespace) -> Settings:
@@ -91,24 +105,6 @@ def _embedder(settings: Settings) -> Embedder:
             file=sys.stderr,
         )
     return build_embedder(settings.embedding)
-
-
-def _stage3(settings: Settings) -> Stage3:
-    return Stage3(
-        reranker=CrossEncoderReranker(settings.rerank),
-        verifier=NLIVerifier(settings.verifier),
-        rerank=settings.rerank,
-        verify=settings.verifier,
-        answer=settings.answer,
-    )
-
-
-def _second_clients(settings: Settings) -> tuple[OpenAICompatibleClient, ...]:
-    """Clients for the independent second check, on the same server as the main model."""
-    return tuple(
-        OpenAICompatibleClient(settings.llm.model_copy(update={"model": model}))
-        for model in settings.verifier.second_models
-    )
 
 
 def cmd_fetch_models(args: argparse.Namespace) -> int:
@@ -228,28 +224,9 @@ def cmd_search(args: argparse.Namespace) -> int:
 def _answer_cache(
     args: argparse.Namespace, settings: Settings, embedder: Embedder
 ) -> SemanticCache:
-    """Everything that can change an answer goes into the fingerprint."""
-    meta = IndexMeta.model_validate_json(
-        (settings.index_dir / META_FILE).read_text(encoding="utf-8")
-    )
-    fingerprint = make_fingerprint(
-        {
-            "corpus": meta.corpus_version,
-            "chunks": meta.chunk_count,
-            "embedding": embedder.name,
-            "pipeline": args.pipeline,
-            "mode": args.mode,
-            "top_k": args.top_k or settings.retrieval.top_k,
-            "retrieval": settings.retrieval.model_dump(),
-            "rerank": settings.rerank.model_dump(),
-            "verifier": settings.verifier.model_dump(),
-            "answer": settings.answer.model_dump(),
-            "llm": settings.llm.model_dump(),
-            "checks": CHECKS_VERSION,
-            "prompts": [PROMPT_VERSION, REWRITE_PROMPT_VERSION],
-        }
-    )
-    return SemanticCache(settings.answer_cache_path, embedder, fingerprint, settings.cache)
+    top_k = args.top_k or settings.retrieval.top_k
+    fingerprint = answer_fingerprint(settings, embedder.name, args.pipeline, args.mode, top_k)
+    return build_cache(settings, embedder, fingerprint)
 
 
 def cmd_cache_clear(args: argparse.Namespace) -> int:
@@ -300,7 +277,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
             retriever,
             llm,
             titles,
-            replace(_stage3(settings), second=_second_clients(settings)),
+            replace(build_stage3(settings), second=second_clients(settings)),
             args.top_k or settings.retrieval.top_k,
         )
     else:
@@ -467,6 +444,66 @@ def cmd_golden_build_v2(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_golden_build_gate2(args: argparse.Namespace) -> int:
+    """Choose the contracts of the second gate set and write its questions."""
+    settings = _settings(args)
+    out = settings.eval.golden_path
+    if "gate2" not in out.name or (out.exists() and not args.force):
+        print(
+            f"error: refusing to write {out}. Use config/settings.gate2.yaml; an existing set is "
+            "frozen unless you pass --force.",
+            file=sys.stderr,
+        )
+        return 2
+    contracts = load_cuad(Path(args.annotations))
+    used = [e.title for path in args.exclude_manifest for e in read_manifest(Path(path))]
+    copies = near_copies(
+        {t: c.context for t, c in contracts.items() if t not in used},
+        {t: contracts[t].context for t in used},
+    )
+    titles, skipped = select_contracts(
+        contracts, [*used, *copies], pdf_text_ratios(Path(args.zip)), args.seed,
+        build_gate2.N_CONTRACTS, build_gate2.MAX_PDF_TEXT_RATIO,
+    )  # fmt: skip
+    entries = build_manifest(titles)
+    golden = build_gate2.build_gate2(entries, contracts, args.seed)
+    problems = validate_golden(golden, {e.doc_id for e in entries})
+    if problems:
+        print("error: generated set is invalid:\n  " + "\n  ".join(problems), file=sys.stderr)
+        return 2
+    write_manifest(entries, settings.manifest_path)
+    save_golden(golden, out)
+    review = out.with_name("REVIEW_GATE2.md")
+    review.write_text(render_review(golden, {e.doc_id: e.title for e in entries}), encoding="utf-8")
+    counts = Counter(q.type for q in golden.questions)
+    print(f"wrote {out} ({dict(counts)}), {settings.manifest_path}, {review}")
+    print(f"left out {len(copies)} near copies of contracts in use; skipped {dict(skipped)}")
+    return 0
+
+
+def cmd_checker_data(args: argparse.Namespace) -> int:
+    """Build the training data for the clause checker and pack it for Kaggle."""
+    missing = [p for p in args.golden_manifest if not Path(p).exists()]
+    if missing:
+        raise ConfigError(f"missing {missing}: every golden set must be known, or it could leak")
+    contracts = load_cuad(Path(args.annotations))
+    golden = {e.title for p in args.golden_manifest for e in read_manifest(Path(p))}
+    out = Path(args.out)
+    wordings = load_wordings(Path(args.questions))
+    meta = build_checker_data(Path(args.zip), contracts, golden, wordings, out)
+    for name, info in meta["files"].items():
+        print(f"{name}: {info['rows']} rows, {info['right']} right, {info['kinds']}")
+    print(f"contracts: {len(meta['train_contracts'])} train, {len(meta['check_contracts'])} check")
+    print(f"left out: {meta['left_out']}")
+    package = out / "checker_kaggle.zip"
+    with zipfile.ZipFile(package, "w", zipfile.ZIP_STORED) as archive:
+        for name in (*meta["files"], "meta.json"):
+            archive.write(out / name, name)
+        archive.write(args.script, Path(args.script).name)
+    print(f"wrote {package} ({package.stat().st_size / 1e6:.0f} MB): upload it to Kaggle")
+    return 0
+
+
 def cmd_golden_validate(args: argparse.Namespace) -> int:
     settings = _settings(args)
     path = Path(args.path or settings.eval.golden_path)
@@ -538,7 +575,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
         print(f"error: unknown arm(s) {unknown}; choose from {list(ALL_ARMS)}", file=sys.stderr)
         return 2
     stage3 = (
-        replace(_stage3(settings), second=_second_clients(settings))
+        replace(build_stage3(settings), second=second_clients(settings))
         if any(a in STAGE3_ARMS for a in arms)
         else None
     )
@@ -574,6 +611,7 @@ class _TrialRunner:
         self.titles = {e.doc_id: e.title for e in self.entries}
         self.out_dir = settings.eval.reports_dir / "experiments"
         self._llm: CachedLLM | None = None
+        self._scores: ScoreStore | None = None
         self._embedder: Embedder | None = None
 
     def key(self, config: Settings, split: Split = "dev", limit: int | None = None) -> str:
@@ -604,7 +642,7 @@ class _TrialRunner:
         if self._llm is None or self._embedder is None:  # loaded only if something has to run
             self._llm = CachedLLM(
                 OpenAICompatibleClient(self.settings.llm),
-                self.settings.llm.model_dump(mode="json"),
+                llm_identity(self.settings.llm),
                 self.settings.paths.data_dir / "eval_cache" / "llm.jsonl",
             )
             self._embedder = _embedder(self.settings)
@@ -618,7 +656,15 @@ class _TrialRunner:
             (config.index_dir / META_FILE).read_text(encoding="utf-8")
         )
         judges = self._second(config)
-        stage3 = replace(_stage3(config), second=judges)
+        if self._scores is None:
+            self._scores = ScoreStore(self.settings.paths.data_dir / "eval_cache" / "scores.jsonl")
+        plain = build_stage3(config)
+        stage3 = replace(
+            plain,
+            reranker=CachedReranker(plain.reranker, self._scores, config.rerank.max_length),
+            verifier=CachedVerifier(plain.verifier, self._scores, config.verifier),
+            second=judges,
+        )
         golden = split_only(self.golden, split, limit)
         print(f"{name}: running {len(golden.questions)} {split} questions")
         llm.reset_counters()
@@ -644,10 +690,47 @@ class _TrialRunner:
             partial.replace(raw_path)
         return saved
 
+    def current_digest(self) -> str:
+        return model_digest(self.settings.llm.base_url, self.settings.llm.model)
+
+    def model_changed(self) -> bool:
+        """Did `ollama pull` replace the model that the recorded results came from?"""
+        path = self.out_dir / "models.json"
+        known = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        now, model = self.current_digest(), self.settings.llm.model
+        if now and model not in known:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({**known, model: now}, indent=1) + "\n", encoding="utf-8")
+        return bool(now) and known.get(model, now) != now
+
+    def run_fresh(self, limit: int | None, only: set[str] | None = None) -> list[dict[str, Any]]:
+        """Some dev questions with the current settings, answered without any cache."""
+        golden = split_only(self.golden, "dev", limit)
+        if only is not None:
+            chosen = [q for q in golden.questions if q.id in only]
+            golden = golden.model_copy(update={"questions": chosen})
+        embedder = self._embedder or _embedder(self.settings)
+        self._embedder = embedder
+        meta = IndexMeta.model_validate_json(
+            (self.settings.index_dir / META_FILE).read_text(encoding="utf-8")
+        )
+        report = run_eval(
+            RunOptions(
+                name="monitor", splits=("dev",), arms=("verified",), generate_arms=("verified",),
+                top_k=self.settings.retrieval.top_k,
+            ),
+            golden, self.digest, load_retriever(self.settings, embedder), meta, load_aligned_spans(self.settings),
+            self.titles, OpenAICompatibleClient(self.settings.llm), None, self.settings.llm.model,
+            None, progress=lambda msg: print(msg, file=sys.stderr),
+            stage3=replace(build_stage3(self.settings), second=second_clients(self.settings)),
+        )  # fmt: skip
+        records: list[dict[str, Any]] = report["splits"]["dev"]["arms"]["verified"]["questions"]
+        return records
+
     def _second(self, config: Settings) -> tuple[CachedLLM, ...]:
         judges = []
         for model, client in zip(
-            config.verifier.second_models, _second_clients(config), strict=True
+            config.verifier.second_models, second_clients(config), strict=True
         ):
             try:  # otherwise only the questions that reach this check would fail, one by one
                 client.complete([{"role": "user", "content": "Reply with OK."}])
@@ -659,11 +742,21 @@ class _TrialRunner:
             judges.append(
                 CachedLLM(
                     client,
-                    {**config.llm.model_dump(mode="json"), "model": model},
+                    {**llm_identity(config.llm), "model": model},
                     self.settings.paths.data_dir / "eval_cache" / "llm.jsonl",
                 )
             )
         return tuple(judges)
+
+
+def model_digest(base_url: str, model: str) -> str:
+    """Fingerprint of the weights behind a model name on Ollama; "" for other servers."""
+    try:
+        reply = httpx.get(f"{base_url.rstrip('/').removesuffix('/v1')}/api/tags", timeout=5.0)
+        models = reply.json()["models"]
+        return next((str(m["digest"]) for m in models if m["name"] == model), "")
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        return ""
 
 
 def cmd_experiment(args: argparse.Namespace) -> int:
@@ -672,27 +765,35 @@ def cmd_experiment(args: argparse.Namespace) -> int:
     trials = load_trials(Path(args.experiments), args.group)
     if args.only:
         trials = [_pick(trials, args.only, args.group)]
-    promoted = {e["name"] for e in read_promotions(Path(args.promoted))}
-    for trial in [t for t in trials if t.name in promoted]:
-        print(f"{trial.name}: already promoted, part of the baseline now")
-        trials.remove(trial)
+    still_open = open_trials(trials, read_promotions(Path(args.promoted)))
+    for trial in [t for t in trials if t not in still_open]:
+        print(f"{trial.name}: already part of the current settings")
+    trials = still_open
     if not trials:
         print("nothing to run")
         return 0
+    _run_group(_TrialRunner(settings), args.group, trials, args.only, args.limit)
+    return 0
+
+
+def _run_group(
+    runner: _TrialRunner, group: str, trials: list[Trial], only: str | None, limit: int | None
+) -> list[dict[str, Any]]:
+    """Baseline plus trials on dev; the report is rewritten after every trial."""
+    settings = runner.settings
     plan = [(BASELINE, settings), *((t.name, apply_trial(settings, t)) for t in trials)]
-    runner = _TrialRunner(settings)
     results: list[dict[str, Any]] = []
     for name, config in plan:
-        row = runner.run(name, config, "dev", args.limit)
+        row = runner.run(name, config, "dev", limit)
         goal: Goal = next((t.goal for t in trials if t.name == name), "accuracy")
         comparison = compare(results[0]["records"], row["records"], goal) if results else None
         row["comparison"] = comparison
         results.append(row)
-        if comparison and not args.limit:  # a partial run is a smoke test, not a result
+        if comparison and not limit:  # a partial run is a smoke test, not a result
             append_ledger(
                 runner.out_dir / "ledger.jsonl",
                 {
-                    "created_utc": row["created"], "group": args.group, "trial": name,
+                    "created_utc": row["created"], "group": group, "trial": name,
                     "overrides": next(t.overrides for t in trials if t.name == name),
                     "key": row["key"], "baseline_key": results[0]["key"], "golden": runner.digest,
                     "baseline": vars(results[0]["score"]), "result": vars(row["score"]),
@@ -704,12 +805,12 @@ def cmd_experiment(args: argparse.Namespace) -> int:
         s = row["score"]
         print(f"{name}: right {s.right}, risky shown {s.risky}, {verdict}")
         # Written after every trial, so stopping early still leaves a report.
-        suffix = f"-limit{args.limit}" if args.limit else ""
-        path = runner.out_dir / f"{args.group}{f'-{args.only}' if args.only else ''}{suffix}.md"
+        suffix = f"-limit{limit}" if limit else ""
+        path = runner.out_dir / f"{group}{f'-{only}' if only else ''}{suffix}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(render_group(args.group, results, trials, runner.digest), encoding="utf-8")
+        path.write_text(render_group(group, results, trials, runner.digest), encoding="utf-8")
     print(f"wrote {path}")
-    return 0
+    return results
 
 
 def _pick(trials: list[Trial], name: str, group: str) -> Trial:
@@ -723,18 +824,46 @@ def cmd_gate(args: argparse.Namespace) -> int:
     """Run a dev winner once on the gate split. The result is final for this candidate."""
     settings = _settings(args)
     trial = _pick(load_trials(Path(args.experiments), args.group), args.trial, args.group)
+    _run_gate(_TrialRunner(settings), args.group, trial)
+    return 0
+
+
+def _gate_runner(runner: _TrialRunner) -> _TrialRunner:
+    """Runs on the separate gate set if there is one, with exactly the settings tuned on dev."""
+    path = runner.settings.eval.gate_settings
+    if path is None:
+        return runner
+    settings = load_settings(path)
+    settings.llm = runner.settings.llm
+    if any(getattr(settings, s) != getattr(runner.settings, s) for s in TUNABLE):
+        raise ConfigError(f"{path} does not have the same pipeline settings as the dev runs")
+    if not (settings.index_dir / META_FILE).exists():
+        raise ConfigError(
+            "the gate contracts are not indexed yet: run `legalrag download --keep-manifest` and "
+            f"`legalrag ingest` with --config {path} (Windows: .\\tasks.ps1 gate-setup -Zip <CUAD_v1.zip>)"
+        )
+    return _TrialRunner(settings)
+
+
+def _gate_keys(gate: _TrialRunner, trial: Trial) -> tuple[str, str]:
+    return gate.key(apply_trial(gate.settings, trial), "gate"), gate.key(gate.settings, "gate")
+
+
+def _run_gate(runner: _TrialRunner, group: str, trial: Trial) -> str:
+    settings = runner.settings
     config = apply_trial(settings, trial)
-    runner = _TrialRunner(settings)
     dev = find_row(runner.out_dir / "ledger.jsonl", runner.key(config), runner.key(settings))
     if dev is None or not dev["verdict"].startswith("WIN"):
         found = dev["verdict"] if dev else "no full dev run with the current settings"
         raise ConfigError(f"'{trial.name}' may not use the gate split: {found}")
+    gate = _gate_runner(runner)
+    settings, config = gate.settings, apply_trial(gate.settings, trial)
     ledger = runner.out_dir / "gate.jsonl"
-    keys = runner.key(config, "gate"), runner.key(settings, "gate")
+    keys = _gate_keys(gate, trial)
     if done := find_row(ledger, *keys):
         print(f"{trial.name}: gate already run, the result stands: {done['verdict']}")
-        return 0
-    base, new = (runner.run(n, c, "gate") for n, c in ((BASELINE, settings), (trial.name, config)))
+        return str(done["verdict"])
+    base, new = (gate.run(n, c, "gate") for n, c in ((BASELINE, settings), (trial.name, config)))
     if base["score"].llm_errors or new["score"].llm_errors:
         raise LLMError("some LLM calls failed, so nothing was recorded; run the same command again")
     comparison = compare(base["records"], new["records"], trial.goal)
@@ -742,16 +871,16 @@ def cmd_gate(args: argparse.Namespace) -> int:
     path = runner.out_dir / f"gate-{trial.name}.md"
     path.write_text(
         render_gate(
-            trial.name, base["score"], new["score"], comparison, verdict, runner.digest, trial.goal
+            trial.name, base["score"], new["score"], comparison, verdict, gate.digest, trial.goal
         ),
         encoding="utf-8",
     )
     append_ledger(
         ledger,
         {
-            "created_utc": new["created"], "group": args.group, "trial": trial.name,
+            "created_utc": new["created"], "group": group, "trial": trial.name,
             "overrides": trial.overrides, "key": keys[0], "baseline_key": keys[1],
-            "golden": runner.digest, "baseline": vars(base["score"]), "result": vars(new["score"]),
+            "golden": gate.digest, "baseline": vars(base["score"]), "result": vars(new["score"]),
             "p_right": comparison.p_right, "p_risky": comparison.p_risky, "verdict": verdict,
         },
     )  # fmt: skip
@@ -759,17 +888,15 @@ def cmd_gate(args: argparse.Namespace) -> int:
         s = row["score"]
         print(f"{row['name']}: right {s.right}, risky {s.risky}, false answers {s.false_answers}")
     print(f"{trial.name}: {verdict}\nwrote {path}")
-    return 0
+    return verdict
 
 
 def cmd_promote(args: argparse.Namespace) -> int:
     """Make a trial that passed the gate part of the default settings."""
     settings = _settings(args)
     trial = _pick(load_trials(Path(args.experiments), args.group), args.trial, args.group)
-    config = apply_trial(settings, trial)
     runner = _TrialRunner(settings)
-    keys = runner.key(config, "gate"), runner.key(settings, "gate")
-    row = find_row(runner.out_dir / "gate.jsonl", *keys)
+    row = find_row(runner.out_dir / "gate.jsonl", *_gate_keys(_gate_runner(runner), trial))
     if row is None:
         raise ConfigError(f"'{trial.name}' has no gate result for the current settings")
     promote(Path(args.promoted), trial, row)
@@ -777,8 +904,122 @@ def cmd_promote(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_verify_promotions(args: argparse.Namespace) -> int:
+    """CI check without models: every promoted setting must have passed the gate split."""
+    entries = read_promotions(Path(args.promoted))
+    rows = read_rows(Path(args.gate_ledger))
+    unproven = unproven_promotions(entries, rows)
+    for name in unproven:
+        print(f"error: '{name}' is promoted without a matching PASS in {args.gate_ledger}")
+    print(f"{len(entries) - len(unproven)} of {len(entries)} promoted settings passed the gate")
+    return 1 if unproven else 0
+
+
+def _check_drift(runner: _TrialRunner, limit: int) -> Drift:
+    """Ask some dev questions again without any cache and compare with the recorded baseline."""
+    if runner.model_changed():
+        print(f"note: '{runner.settings.llm.model}' is not the model the results came from")
+    recorded = runner.run(BASELINE, runner.settings)["records"]
+    fresh = runner.run_fresh(limit)
+    drift = find_drift(recorded, fresh)
+    first_changed = drift.changed
+    if drift.dropped:
+        print(f"{len(drift.changed)} outcomes changed; asking those questions once more")
+        fresh = settle(recorded, fresh, runner.run_fresh(None, set(drift.changed)))
+        drift = find_drift(recorded, fresh)
+    append_row(
+        runner.out_dir / "monitor.jsonl",
+        {
+            "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
+            "key": runner.key(runner.settings), "n": drift.n, "changed": drift.changed, "changed_at_first": first_changed,
+            "dropped": drift.dropped, "score": vars(score(fresh)),
+        },
+    )  # fmt: skip
+    known = {r["id"]: outcome(r) for r in recorded}
+    print(f"{drift.n} questions asked again: {len(drift.changed)} changed")
+    for record in [r for r in fresh if r["id"] in drift.changed]:
+        reason = record.get("error") or record["abstain_reason"] or ""
+        print(f"  {record['id']}: {known[record['id']]} -> {outcome(record)} {reason}")
+    print("QUALITY DROPPED" if drift.dropped else "no drop")
+    return drift
+
+
+def cmd_monitor(args: argparse.Namespace) -> int:
+    """Exit code 1 if the system no longer performs as recorded."""
+    return 1 if _check_drift(_TrialRunner(_settings(args)), args.limit).dropped else 0
+
+
+def cmd_heal(args: argparse.Namespace) -> int:
+    """Monitor; after a drop, run the trials on dev, gate the best winner, optionally promote it."""
+    settings = _settings(args)
+    runner = _TrialRunner(settings)
+    if not _check_drift(runner, args.limit).dropped and not args.force:
+        return 0
+    if runner.model_changed():
+        print("the model behind the name has changed: measuring everything again")
+        settings.llm.revision = runner.current_digest()[:12]
+        runner = _TrialRunner(settings)
+    promotions = read_promotions(Path(args.promoted))
+    winners: list[tuple[int, int, str, Trial]] = []
+    for group in args.groups.split(","):
+        trials = open_trials(load_trials(Path(args.experiments), group), promotions)
+        if not trials:
+            continue
+        rows = _run_group(runner, group, trials, None, None)
+        for trial, row in zip(trials, rows[1:], strict=True):
+            if row["comparison"].verdict.startswith("WIN"):
+                s = row["score"]
+                winners.append((s.risky + s.false_answers, -s.right, group, trial))
+    if not winners:
+        print("no trial wins on dev, so nothing changes; look at the reports")
+        return 1
+    _, _, group, trial = min(winners, key=lambda w: w[:2])
+    verdict = _run_gate(runner, group, trial)
+    if not verdict.startswith("PASS"):
+        print(f"{trial.name} won on dev but not on the gate split, so nothing changes")
+        return 1
+    if not args.promote:
+        print(f"to use it: legalrag promote {group} {trial.name}")
+        return 0
+    passed = find_row(runner.out_dir / "gate.jsonl", *_gate_keys(_gate_runner(runner), trial))
+    assert passed is not None
+    promote(Path(args.promoted), trial, passed)
+    print(f"promoted {trial.name} (undo with `legalrag rollback`)")
+    return 0
+
+
 def cmd_rollback(args: argparse.Namespace) -> int:
     print(f"rolled back {rollback(Path(args.promoted))}")
+    return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    """Run the API on this machine. Models are loaded once, before the first request."""
+    try:
+        import uvicorn
+
+        from legalrag.api import LOCAL_HOSTS, create_app
+        from legalrag.runtime import build_service
+    except ImportError as exc:
+        print(f"error: {exc}; run `uv sync --extra dev --extra dense --extra api`", file=sys.stderr)
+        return 2
+    settings = _settings(args)
+    service = build_service(settings, use_cache=not args.no_cache)
+    pdfs = {e.doc_id: Path(e.pdf) for e in read_manifest(settings.manifest_path) if e.pdf}
+    app = create_app(service, pdfs, (*LOCAL_HOSTS, *args.allow_host))
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning" if args.quiet else "info")
+    return 0
+
+
+def cmd_reviews(args: argparse.Namespace) -> int:
+    """List the questions that were passed on to a person."""
+    from legalrag.review import ReviewQueue
+
+    items = ReviewQueue(_settings(args).review_path).items(open_only=not args.all)
+    for item in items:
+        print(f"#{item.id} asked {item.times_asked}x | {item.question}")
+        print(f"   {', '.join(item.doc_ids)} | {item.reason} | {item.decision or 'open'}")
+    print(f"{len(items)} item(s)")
     return 0
 
 
@@ -835,6 +1076,26 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("rollback", parents=[common], help="undo the newest promotion")
     p.add_argument("--promoted", default="config/promoted.yaml")
     p.set_defaults(func=cmd_rollback)
+
+    p = sub.add_parser("verify-promotions", help="CI: every promoted setting passed the gate")
+    p.add_argument("--promoted", default="config/promoted.yaml")
+    p.add_argument("--gate-ledger", default="reports/experiments/gate.jsonl")
+    p.set_defaults(func=cmd_verify_promotions)
+
+    p = sub.add_parser("monitor", parents=[common], help="has the quality dropped?")
+    p.add_argument("--limit", type=int, default=24, help="how many dev questions to ask again")
+    p.set_defaults(func=cmd_monitor)
+
+    p = sub.add_parser("heal", parents=[common], help="monitor, then look for a better setting")
+    p.add_argument("--limit", type=int, default=24, help="how many dev questions to ask again")
+    p.add_argument("--groups", default="clause,rank,checks", help="trial groups, comma separated")
+    p.add_argument("--force", action="store_true", help="run the trials even without a drop")
+    p.add_argument(
+        "--promote", action="store_true", help="switch to a setting that passes the gate"
+    )
+    p.add_argument("--experiments", default="config/experiments.yaml")
+    p.add_argument("--promoted", default="config/promoted.yaml")
+    p.set_defaults(func=cmd_heal)
 
     p = sub.add_parser("dev-render-pdfs", parents=[common], help="DEV ONLY: render synthetic PDFs")
     p.set_defaults(func=cmd_dev_render_pdfs)
@@ -906,6 +1167,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out")
     p.add_argument("--force", action="store_true", help="overwrite the frozen v2 set")
     p.set_defaults(func=cmd_golden_build_v2)
+    p = golden_sub.add_parser(
+        "build-gate2", parents=[common], help="select 60 new contracts for the second gate set"
+    )
+    p.add_argument("--zip", required=True, help="CUAD_v1.zip")
+    p.add_argument("--annotations", default="data/raw/CUADv1.json")
+    p.add_argument(
+        "--exclude-manifest", nargs="+", default=["data/manifest.json", "data_v2/manifest.json"]
+    )
+    p.add_argument("--seed", type=int, default=31)
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(func=cmd_golden_build_gate2)
     p = golden_sub.add_parser("validate", parents=[common], help="check the golden set")
     p.add_argument("--path")
     p.set_defaults(func=cmd_golden_validate)
@@ -939,6 +1211,32 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--questions", default="examples/sample_questions.yaml")
     p.add_argument("--top-k", type=int, default=5)
     p.set_defaults(func=cmd_check_retrieval)
+
+    p = sub.add_parser(
+        "checker-data", parents=[common], help="training data for the clause checker, for Kaggle"
+    )
+    p.add_argument("--zip", required=True, help="CUAD_v1.zip")
+    p.add_argument("--annotations", default="data/raw/CUADv1.json")
+    p.add_argument(
+        "--golden-manifest", nargs="+",
+        default=["data/manifest.json", "data_v2/manifest.json", "data_gate2/manifest.json"],
+    )  # fmt: skip
+    p.add_argument("--questions", default="training/questions.yaml")
+    p.add_argument("--script", default="training/train_checker.py")
+    p.add_argument("--out", default="data_checker")
+    p.set_defaults(func=cmd_checker_data)
+
+    p = sub.add_parser("serve", parents=[common], help="run the HTTP API on this machine")
+    p.add_argument("--host", default="127.0.0.1", help="keep the default unless in a container")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--allow-host", action="append", default=[], help="extra Host header to accept")
+    p.add_argument("--no-cache", action="store_true", help="always compute the answer")
+    p.add_argument("--quiet", action="store_true")
+    p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser("reviews", parents=[common], help="questions passed on to a person")
+    p.add_argument("--all", action="store_true", help="include the decided ones")
+    p.set_defaults(func=cmd_reviews)
     return parser
 
 

@@ -75,6 +75,7 @@ class VerifierConfig(BaseModel):
     relevance_prompt: Literal["relevance-v1", "relevance-v2"] = "relevance-v1"
     # Other LLMs on the same server that must all agree, separated by commas; empty = off.
     second_model: str = ""
+    check_subject: bool = False  # rules: the clause must mention what the question is about
     window_chars: int = Field(default=600, ge=100)  # premise window; short premises suit NLI
     batch_size: int = Field(default=16, ge=1)
     max_length: int = Field(default=512, ge=64)
@@ -89,7 +90,11 @@ class VerifierConfig(BaseModel):
 class AnswerConfig(BaseModel):
     """Choices the experiment runner compares; the defaults are the measured baseline."""
 
-    prompt: Literal["answer-v2", "answer-v3-verbatim", "answer-v3-triage"] = "answer-v2"
+    prompt: Literal["answer-v2", "answer-v3-verbatim", "answer-v3-triage", "answer-v4-plain"] = (
+        "answer-v2"
+    )
+    exact_quotes: bool = False  # show only the contract's own words, or nothing
+    second_look: bool = False  # nothing accepted: try once more with the next best excerpts
     complete_quotes: bool = False  # extend a quote that stops before a condition
     rewrite_query: bool = False  # one extra LLM call: also search in contract wording
 
@@ -102,6 +107,7 @@ class CacheConfig(BaseModel):
 class LLMConfig(BaseModel):
     base_url: str = "http://localhost:11434/v1"
     model: str = ""
+    revision: str = ""  # set by the experiment runner when the model behind the name has changed
     api_key_env: str = "LLM_API_KEY"
     temperature: float = 0.0
     max_tokens: int = Field(default=600, ge=1)
@@ -112,6 +118,9 @@ class LLMConfig(BaseModel):
 class EvalConfig(BaseModel):
     golden_path: Path = Path("golden/golden_v1.yaml")
     reports_dir: Path = Path("reports")
+    # Settings of a separate gate set (own contracts and questions). Empty: the golden set's own
+    # gate split.
+    gate_settings: Path | None = None
     n_relevancy_questions: int = Field(default=3, ge=1)
     # The judge needs a generous token budget (reasoning models) and is never the default
     # generator: leave ``model`` empty to skip judged metrics rather than self-judge by accident.
@@ -150,6 +159,14 @@ class Settings(BaseModel):
     @property
     def answer_cache_path(self) -> Path:
         return self.paths.data_dir / "answer_cache" / "answers.sqlite3"
+
+    @property
+    def review_path(self) -> Path:
+        return self.paths.data_dir / "reviews" / "reviews.sqlite3"
+
+    @property
+    def trace_dir(self) -> Path:
+        return self.paths.data_dir / "traces"
 
     @property
     def manifest_path(self) -> Path:

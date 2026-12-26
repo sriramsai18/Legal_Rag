@@ -19,7 +19,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dense = ["sentence-transformers==6.3.0"]
+dense = ["sentence-transformers==6.3.0", "torch==2.15.0"]
+api = ["langgraph==1.3.6", "fastapi==0.168.5", "uvicorn==0.58.0"]
 dev = [
     "pytest==9.2.0",
     "ruff==0.17.7",
@@ -29,6 +30,15 @@ dev = [
 
 [project.scripts]
 legalrag = "legalrag.cli:main"
+
+# Linux wheels of PyTorch on PyPI bring several GB of CUDA libraries; the container runs on the CPU.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/legalrag"]
@@ -51,6 +61,7 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 "src/legalrag/ingest/synthetic_pdfs.py" = ["RUF001"]
 "src/legalrag/ingest/chunker.py" = ["RUF001"]
 # Prompt text and test fixtures are long prose lines.
+"src/legalrag/eval/build_gate2.py" = ["E501"]
 "src/legalrag/generation/prompts.py" = ["E501"]
 "src/legalrag/generation/structured.py" = ["E501"]
 "src/legalrag/verify/relevance.py" = ["E501"]
@@ -73,5 +84,5 @@ module = ["legalrag.ingest.pdf_extract", "legalrag.ingest.synthetic_pdfs", "test
 disallow_untyped_calls = false
 
 [[tool.mypy.overrides]]
-module = ["faiss", "faiss.*", "sentence_transformers", "sentence_transformers.*", "pymupdf", "pymupdf.*", "torch", "torch.*"]
+module = ["faiss", "faiss.*", "sentence_transformers", "sentence_transformers.*", "pymupdf", "pymupdf.*", "torch", "torch.*", "huggingface_hub", "huggingface_hub.*"]
 ignore_missing_imports = true

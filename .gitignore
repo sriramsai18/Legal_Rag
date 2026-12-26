@@ -9,8 +9,16 @@ data/canonical/
 data/index/
 data/eval_cache/
 data/answer_cache/
+data/experiments/
+# Questions people asked: never commit these.
+data/reviews/
+data/traces/
 data_v2/*
 !data_v2/manifest.json
+data_gate2/*
+!data_gate2/manifest.json
+data_checker/
+models/
 reports/experiments/raw/
 .env
 *.egg-info/

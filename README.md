@@ -5,18 +5,20 @@ Answers questions about public commercial contracts with verifiable citations, a
 This is "citation-verified with abstention", not "zero hallucination": the error rate is measured
 (Stage 2) and reported, never assumed.
 
-**Status: Stages 1 and 2 done (baseline: `reports/baseline-dev.md`). Stage 3 is built and
-evaluated on the dev split** (`reports/stage3-dev.md`). The held-out test split has not been run.
-The relevance check is evaluated on dev too, and so is the full pipeline on golden set v2 dev
-(`reports/verified-dev-v2.md`), where it does clearly worse than on v1. The semantic cache (Stage 4)
-passed its false-hit check. The v2 test split has not been run.
-The Stage 5 experiment runner is built and five trials have run on golden set v2 revision 1; none
-passed (`reports/experiments/clause.md`). On revision 2 `complete-quotes`
-won on dev (35/83 right against 29/83, 16 risky answers against 22) and passed its one
-gate run (27/66 right against 18/66, 16 risky answers against 25, 4/35 false answers against 5/35;
-`reports/experiments/gate-complete-quotes.md`). The false-answer rate on gate (11%) is higher than on
-dev (2%), so false answers are the next target.
-Not yet built: LangGraph, API, UI, tracing, CI gate, Docker.
+**Status: Stages 1 to 6 and 8 are built. The UI (Stage 7) is next. The held-out test split has never
+been run** (Stage 9), so every number here comes from splits that were used to choose settings.
+
+Current settings on golden set v2, `qwen2.5:3b` on a laptop, contracts not seen while tuning (gate split,
+101 questions, `reports/experiments/gate-rules-blend.md`):
+
+| | count |
+|---|---|
+| answerable questions answered, every citation on a labelled clause | 27 of 66 |
+| shown answers that need care (off-label citation or false answer) | 14 of 41 |
+| questions with no answer in the contract that were answered anyway | 3 of 35 |
+
+It refuses far more often than it is wrong, but it is sometimes wrong: do not rely on it for legal
+decisions. CUAD's labels are incomplete, so some off-label answers are in fact correct.
 
 **Running on a Windows laptop, offline?** See `README_LOCAL.md` (model scanner, `tasks.ps1`,
 `config/settings.local.yaml`).
@@ -116,6 +118,13 @@ are unread, so expect a few such defects there. "Unanswerable" rests on keyword 
 reading each contract. The project author (not a lawyer) reviewed 30 dev and gate
 questions (`golden/HUMAN_REVIEW_30.md`) and marked all of them OK; a text search afterwards still found
 label problems, fixed in revision 2 (`golden/CHANGELOG.md`). Results below are from revision 1.
+
+**Second gate set** (`golden/golden_gate2.yaml`, settings in `config/settings.gate2.yaml`, data in
+`data_gate2/`): 262 questions over 60 contracts from companies that v1 and v2 do not use: 133 answerable,
+94 unanswerable, 20 comparisons, 15 adversarial, all with new wordings. It replaces the gate split of v2, which
+has already judged three candidates. Claude read every label before the first run and dropped 23
+questions, each with a reason (`DROPPED_LABELS` in `eval/build_gate2.py`). No result exists yet, and its
+contracts and wordings differ, so results on it cannot be compared with those of the old gate split.
 
 **Metrics** (code: `src/legalrag/eval/metrics.py`, `runner.py`, `judge.py`; unit-tested by hand):
 
@@ -259,10 +268,85 @@ gate.
 Gate result of `second-both`: risky answers 16 to 9 and false answers 4/35 to 1/35, but right answers
 27/66 to 22/66. That is 7 risky removed for 5 right lost, below the 2-to-1 rule fixed beforehand.
 
+**Rules in code.** Small models judge badly whether a clause answers a question, so code now withholds a
+statement that is not in the contract's own words, never mentions the subject asked about, or stops
+mid-sentence (`verify/subject.py`, `verify/quotes.py`). `rerank.blend` ranks by search and reranker
+together, because the reranker had pushed 12 clauses that search found out of the top five.
+
+| dev split | right | risky | false | result |
+|---|---|---|---|---|
+| before | 35/83 | 16 | 1/48 | |
+| `blend` alone | 38/83 | 16 | 3/48 | rejected |
+| `rules` | 34/83 | 7 | 0/48 | won, not gated |
+| `rules-blend` | 37/83 | 7 | 0/48 | **won, promoted** |
+| `rules-blend-top8` | 39/83 | 8 | 0/48 | could be luck |
+| `rules-blend-again` (second try after a refusal) | 40/83 | 9 | 2/48 | rejected |
+| `rules-plain` (plain-language prompt, first version of the rules) | 22/83 | 3 | 0/48 | rejected |
+
+On the gate split `rules-blend` kept 27/66 right, with risky answers 16 to 14 and false answers 4/35 to
+3/35. That is a pass under the fixed rule, but far less than on dev and within what luck can produce
+(p = 0.69): the rules were written while looking at dev questions. That gate split has now judged three
+candidates, so from here on `gate`, `promote` and `heal` use the second gate set.
+
+**Run-to-run noise.** Even at temperature 0, Ollama's reply can depend on the requests before it. Asking all
+131 dev questions again with the same settings changed 10 outcomes: 39 right and 4 risky instead of 37 and
+7, no false answers in either run, and one failed call, which is shown as an error and never as an answer.
+Turning off the prompt cache, flash attention and parallel slots did not remove this. A difference of a few
+questions between two trials therefore proves nothing.
+
+**Memory.** Ollama keeps up to 8 GB of old prompts in main memory. On a 16 GB laptop this made calls time
+out in the middle of a gate run, which then refused to record anything. The client now unloads a local
+model every 40 calls.
+
 **Cut-off conditions.** A word-for-word quote can still mislead if it stops before "provided that" or
 skips "except for". In the first v2 dev run this affected 10 of the 59 delivered statements, which
 citation accuracy did not show. `verify/quotes.py` now detects it (inside the cited chunk only), and the
 `complete-quotes` trial restores the missing part.
+
+**Monitoring and healing.** `legalrag monitor` asks a sample of dev questions again without any cache and
+compares each outcome with the recorded baseline. One new false answer counts as a drop (exit code 1).
+So do two fewer right answers or two more risky ones, if they are still there when the changed questions
+are asked a second time (the limit grows with the sample). `legalrag heal` then runs the trial groups, sends the best
+dev winner to the gate and, only with `--promote`, switches to it. If `ollama pull` replaced the model
+behind the name, its digest differs and everything is measured again instead of replayed. Every heal that
+reaches the gate uses those questions once more, so new ones are needed after several rounds.
+
+**Trained checker (prepared, not trained yet).** 228 contracts that no golden set uses give about 45,000
+labelled pairs for a judge and 60,000 for a reranker; 39 more contracts measure them. `training/README.md`
+explains the Kaggle run. The models must win on dev and pass the gate like every other change.
+
+## Stage 6: workflow and API
+
+`legalrag serve` runs the verified pipeline as a LangGraph workflow behind a FastAPI app on
+`127.0.0.1:8000` (`/docs` lists the calls). Models stay loaded, and one question is answered at a time.
+
+```
+lookup --hit-> answer from the cache
+lookup --miss-> retrieve -> draft -> check --accepted-------------> compose
+                                     check --nothing--> look_again -> compose   (at most once)
+compose --answered-> remember
+compose --withheld-> escalate (review queue)
+```
+
+* The nodes call the same functions as the evaluation, and a test compares both results field by field, so
+  the served pipeline is the measured one.
+* `POST /ask` returns each statement with its contract, section, pages and the boxes of the quoted words, or
+  `not_answered` with a reason. A failure is an HTTP error, never an answer.
+* Near misses go to a review queue (`GET /reviews`, `legalrag reviews`), where a person closes them.
+* `GET /contracts/{id}/pages/{n}.png` and `/pdf` serve the pages for the UI.
+* The API has no accounts. It listens on this machine only and refuses unknown `Host` headers.
+* LangChain's cloud tracing is switched off in code, whatever the environment says.
+
+## Stage 8: traces, CI and Docker
+
+* **Traces:** one JSON line per question in `<data_dir>/traces/` (git-ignored): time per step, statements
+  written and kept, and why the others were withheld. No question or contract text is stored there. The
+  review queue does store the question, on this machine only.
+* **CI** (`.github/workflows/ci.yml`): lint, types, tests, a check of the golden set, and
+  `legalrag verify-promotions`, which fails if a promoted setting has no recorded pass on the gate split.
+  CI has no GPU, so it does not measure answers; `legalrag monitor` does that locally.
+* **Docker:** `docker compose up --build` runs the API as a non-root user on a read-only file system, with
+  CPU PyTorch. Ollama, the contracts and the model weights stay outside the image.
 
 ## Known limitations
 * Heading detection is line-start based. Contracts with run-in headings inside a line get coarse

@@ -144,16 +144,32 @@ ollama pull gemma3:4b                         # about 3.3 GB, once
 .\tasks.ps1 experiment -V2 -Group second      # an independent model must agree
 .\tasks.ps1 experiment -V2 -Group rewrite
 .\tasks.ps1 experiment -V2 -Group rank        # stop the reranker burying clauses that search found
+.\tasks.ps1 experiment -V2 -Group checks      # rules in code, alone and with better ranking
 .\tasks.ps1 experiment -V2 -Group chunks      # embeds all contracts again for each trial
 ```
-A trial that says `WIN on dev` gets **one** run on the gate split, and only a pass can be promoted:
+A trial that says `WIN on dev` gets **one** run on the gate questions, and only a pass can be promoted. They
+come from 60 contracts of their own (`data_gate2\`), which must be indexed once:
 ```powershell
+.\tasks.ps1 gate-setup -Zip C:\path\to\CUAD_v1.zip            # once; slow on a CPU
 .\tasks.ps1 gate -V2 -Group clause -Only complete-quotes      # result is final
 .\tasks.ps1 promote -V2 -Group clause -Only complete-quotes   # writes config\promoted.yaml
 .\tasks.ps1 rollback                                          # undo the newest promotion
 ```
+To train the clause checker on Kaggle, follow `training\README.md`.
+
 Reports land in `reports\experiments\<group>.md`. Stop with Ctrl+C at any time: finished trials and
 LLM replies are kept, so the same command continues. Run one command at a time.
+
+## Stage 6 and 8: API, monitoring, Docker
+
+```powershell
+.\tasks.ps1 setup                       # once: installs LangGraph and FastAPI
+.\tasks.ps1 serve -V2                   # wait for "Uvicorn running", then open http://127.0.0.1:8000/docs
+.\tasks.ps1 reviews -V2                 # questions it refused although a clause came close
+.\tasks.ps1 monitor -V2                 # 24 questions asked again; exit code 1 after a drop
+.\tasks.ps1 heal -V2                    # monitor, then trials and gate if the quality dropped
+docker compose up --build               # the same API in a container; Ollama must be running
+```
 
 ## Stage 3: runbook
 

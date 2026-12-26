@@ -1,0 +1,36 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      # Without the `dense` extra: no model weights and no PyTorch are needed for the tests.
+      - run: uv sync --frozen --extra dev --extra api
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync mypy
+      - run: uv run --no-sync pytest
+      # Quality gate. CI has no GPU, so it cannot re-measure the answers. It checks that every
+      # setting in config/promoted.yaml has a recorded PASS on the gate split.
+      - run: uv run --no-sync legalrag verify-promotions
+      - run: uv run --no-sync legalrag golden validate --config config/settings.v2.yaml
+      - run: uv run --no-sync legalrag golden validate --config config/settings.gate2.yaml
