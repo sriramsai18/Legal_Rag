@@ -181,6 +181,14 @@ main{min-height:0;min-width:0}
 .warn .quiet{padding:0;margin-top:8px;color:#fff}
 .page img{background:#fff;color:#4a4a4a}
 .flag .own{margin:8px 0 0;font-size:14px}
+/* not sure: the same red as a dashed line, so a full flag and full marks always mean "checked" */
+.flag.unsure{background:var(--black);border:2px dashed var(--red);border-right-width:0;padding:16px 20px 10px}
+.cols .flag.unsure{border-right-width:2px;border-bottom-width:0;padding:12px 18px 10px}
+.flag .doubt{margin:0 0 12px;font-size:14px;color:var(--soft)}
+.flag .doubt b{display:block;color:#fff;font-size:17px;line-height:1.35}
+.mark.unsure{background:repeating-linear-gradient(90deg,var(--red) 0 8px,transparent 8px 13px) left bottom/100% 2.5px no-repeat}
+.pointer.unsure{height:2.5px;margin-top:11px;clip-path:none;background:repeating-linear-gradient(90deg,var(--red) 0 8px,transparent 8px 13px)}
+@media (max-width:1000px){.flag.unsure{border-right-width:2px}}
 .items .done{color:var(--ink)}
 .items .spring{flex:1}
 .empty{color:var(--soft)}

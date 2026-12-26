@@ -54,8 +54,9 @@ function flag(st, k, mine) {
   const at = mine ? mine.indexOf(st) : 0;
   const text = plain(st.text);
   const next = mine && mine.length > 1 && statements().indexOf(mine[(at + 1) % mine.length]);
-  return html`<article class="flag ${text.length > 330 ? "long" : ""}" data-flag="${k}" ${at ? html`hidden` : ""}>
+  return html`<article class="flag ${text.length > 330 ? "long" : ""} ${st.unsure ? "unsure" : ""}" data-flag="${k}" ${at ? html`hidden` : ""}>
     ${mine && html`<h2>${info(st.doc_id).company}<span>, ${info(st.doc_id).kind.toLowerCase()}</span></h2>`}
+    ${st.unsure && html`<p class="doubt"><b>Not sure, please check this yourself</b>These are the contract's words, but a second check doubts that they answer your question.</p>`}
     <blockquote>${text}</blockquote>
     ${!st.exact_quote && html`<p class="own">These are not the contract's own words. Read the marked clause.</p>`}
     <footer><button data-show="${k}">Page ${st.evidence[0].page_start} of ${info(st.doc_id).pages}</button>
@@ -77,9 +78,9 @@ function marks(st, k, hidden, page, ratio, left) {
     return next && next.y0 > b.y0 + 2 && next.y0 < b.y1 + 4 ? next.y0 * ratio - 1.5 : b.y1 * ratio + 1.5;
   };
   const target = st.evidence[0].page_start === page.no;
-  return html`${boxes.map((b, n) => html`<span class="mark" data-css="--i:${n};left:${b.x0 * ratio - 3}px;top:${
+  return html`${boxes.map((b, n) => html`<span class="mark ${st.unsure ? "unsure" : ""}" data-css="--i:${n};left:${b.x0 * ratio - 3}px;top:${
       b.y0 * ratio - 1.5}px;width:${(b.x1 - b.x0) * ratio + 6}px;height:${bottom(b, n) - b.y0 * ratio + 1.5}px"></span>`)}
-    ${target && html`<span class="pointer" data-target="${k}" ${hidden ? html`hidden` : ""} data-css="left:${-left}px;top:${
+    ${target && html`<span class="pointer ${st.unsure ? "unsure" : ""}" data-target="${k}" ${hidden ? html`hidden` : ""} data-css="left:${-left}px;top:${
       middle - 12}px;width:${left + tip}px"></span>`}`;
 }
 
@@ -164,7 +165,8 @@ function renderOne(fresh) {
     : state.error ? failure()
     : !state.result ? ""
     : html`${found.length ? found.map((s, k) => flag(s, k)) : slip()}
-        ${more()}<p class="note">${DISCLAIMER}${state.saved && " This first answer is saved. Your own questions are answered live."}</p>`;
+        ${more()}<p class="note">${DISCLAIMER}${state.saved && " This first answer is saved. Your own questions are answered live."}${
+          found.some((s) => s.unsure) && " This question is also listed under Questions to check."}</p>`;
   fill(main, html`<div class="one"><section class="side"><div class="ask">${chosen(true)}${field()}${go()}${!state.error && modelWarning()}</div>
       <div class="answers" aria-live="polite">${body}</div></section>
     <section class="pane ${fresh ? "fresh" : ""}" tabindex="0" aria-label="Contract pages">
@@ -204,15 +206,25 @@ function point(k, smooth = true) {
   pane.scrollTo({ top, behavior: smooth ? "smooth" : "instant" });
 }
 
+const doubted = (r) => r.reason === "shown_with_a_warning";
+const VERDICTS = {
+  shown: [["answer_right", "The answer is right"], ["answer_wrong", "The answer is wrong"]],
+  withheld: [["should_have_answered", "There is an answer"], ["correctly_refused", "There is no answer"]],
+};
+const SAVED = {
+  answer_right: "Saved: the answer is right.",
+  answer_wrong: "Saved: the answer is wrong.",
+  should_have_answered: "Saved: the contract does answer it.",
+  correctly_refused: "Saved: the contract does not answer it.",
+};
 function renderCheck() {
   fill(main, html`<div class="queue"><div><h1>Questions to check</h1>
-    <p class="intro">No clear answer was found for these. Read the contract, then record what you found, so the same gap can be fixed.</p>
+    <p class="intro">These had no clear answer, or one that was marked as not sure. Read the contract, then record what you found, so the same gap can be fixed.</p>
     ${reviews.length ? html`<ul class="items">${reviews.map((r) => html`<li><h2>${r.question}</h2>
-        <p>${joined(r.doc_ids)}${r.times_asked > 1 ? `. Asked ${r.times_asked} times.` : "."}</p>
+        <p>${joined(r.doc_ids)}${r.times_asked > 1 ? `. Asked ${r.times_asked} times.` : "."}${doubted(r) && " An answer was shown, marked as not sure."}</p>
         ${r.done ? html`<div class="do done">${r.done}</div>` : html`<div class="do">
-          ${r.doc_ids.filter((d) => library.has(d)).map((d) => html`<button class="act" data-open="${d}">Open ${info(d).company}</button>`)}<span class="spring"></span>
-          <button class="act" data-decide="should_have_answered" data-id="${r.id}">There is an answer</button>
-          <button class="act" data-decide="correctly_refused" data-id="${r.id}">There is no answer</button>
+          ${doubted(r) && html`<button class="act" data-again="${r.id}">Show the answer</button>`}${r.doc_ids.filter((d) => library.has(d)).map((d) => html`<button class="act" data-open="${d}">Open ${info(d).company}</button>`)}<span class="spring"></span>
+          ${VERDICTS[doubted(r) ? "shown" : "withheld"].map(([d, text]) => html`<button class="act" data-decide="${d}" data-id="${r.id}">${text}</button>`)}
           <button class="act" data-decide="dismissed" data-id="${r.id}">Remove</button></div>`}</li>`)}</ul>`
       : html`<p class="empty">Nothing to check. Questions without a clear answer appear here.</p>`}</div></div>`);
 }
@@ -224,7 +236,7 @@ function renderHow() {
       <li><div><b>Search</b><span>The chosen contracts are searched by words and by meaning, and the best passages are ranked again.</span></div></li>
       <li><div><b>Quote</b><span>A small language model drafts the answer. The app replaces the draft with the contract's own words, or drops it.</span></div></li>
       <li><div><b>Check</b><span>Code checks that the quote is complete and holds what the question needs, such as a date. Then the model is asked again whether the quote answers the question.</span></div></li>
-      <li><div><b>Show or refuse</b><span>What passes is highlighted on the page. If clauses come close but none passes, the question goes to a person.</span></div></li></ol></section>
+      <li><div><b>Show or refuse</b><span>What passes is highlighted on the page. ${about.warns && "If a second model doubts it, it is marked as not sure. "}If clauses come close but none passes, the question goes to a person.</span></div></li></ol></section>
     <section>${r ? html`<h2>${r.n} questions on contracts it was not tuned on</h2><table>
         <tr><td>${r.right}</td><td>answers shown where every quote is a clause that lawyers had marked</td></tr>
         <tr><td>${r.risky}</td><td>answers shown that need a second look</td></tr>
@@ -344,14 +356,14 @@ async function decide(button) {
     return toast(error.message);
   }
   if (decision === "dismissed") reviews = reviews.filter((r) => r !== item);
-  else item.done = decision === "correctly_refused" ? "Saved: the contract does not answer it." : "Saved: the contract does answer it.";
+  else item.done = SAVED[decision];
   return render();
 }
 async function copy(k) {
   const s = statements()[k];
   const c = info(s.doc_id);
   try {
-    await navigator.clipboard.writeText(`"${plain(s.text)}" (${c.company}, ${c.kind.toLowerCase()}, page ${s.evidence[0].page_start})`);
+    await navigator.clipboard.writeText(`"${plain(s.text)}" (${c.company}, ${c.kind.toLowerCase()}, page ${s.evidence[0].page_start}${s.unsure ? ", not sure that it answers the question" : ""})`);
     toast("Copied with contract name and page.");
   } catch {
     toast("The browser did not allow copying.");
@@ -396,6 +408,11 @@ const actions = {
   copy: (b) => copy(b.dataset.copy),
   only: (b) => { keepQuestion(); state.docs = [b.dataset.only]; return ask(); },
   open: (b) => read(b.dataset.open),
+  again: (b) => { // the saved answer, or a new one if the settings have changed since
+    const r = reviews.find((x) => String(x.id) === b.dataset.again);
+    Object.assign(state, { docs: r.doc_ids.filter((d) => library.has(d)), q: r.question });
+    return ask();
+  },
   read: () => main.querySelector(".pane").focus(),
   decide: (b) => decide(b),
   recheck: async () => { keepQuestion(); await checkModel(); render(); },

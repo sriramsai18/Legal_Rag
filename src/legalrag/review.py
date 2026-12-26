@@ -12,7 +12,10 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-Decision = Literal["answered_by_person", "correctly_refused", "should_have_answered", "dismissed"]
+Decision = Literal[
+    "answered_by_person", "correctly_refused", "should_have_answered", "dismissed",
+    "answer_right", "answer_wrong",  # for answers that were shown with a warning
+]  # fmt: skip
 _SCHEMA = """CREATE TABLE IF NOT EXISTS reviews (
     id INTEGER PRIMARY KEY,
     created REAL NOT NULL,

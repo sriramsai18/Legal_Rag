@@ -338,6 +338,8 @@ def _print_answer(result: AnswerResult, as_json: bool) -> int:
         print(f"raw model output: {resolved.raw_output}")
     for s in result.statements:
         verdict = "kept" if s.kept else "dropped"
+        if s.doubted:
+            verdict += ", NOT SURE: check this yourself"
         if s.corrected_from:
             verdict += f", citation corrected from {'/'.join(s.corrected_from)}"
         print(
@@ -1044,7 +1046,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     app = create_app(
         service, pdfs, (*LOCAL_HOSTS, *args.allow_host), model=settings.llm.model,
-        model_state=model_state,
+        model_state=model_state, warns=settings.verifier.judge_warns,
         result=gate_result(settings, Path(args.promoted), Path(args.gate_ledger)),
     )  # fmt: skip
     url = f"http://127.0.0.1:{args.port}"

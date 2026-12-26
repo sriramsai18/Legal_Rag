@@ -104,6 +104,14 @@ checker:                                 # 3d. the two models trained on Kaggle 
       rerank: {model_name: checker/rerank@d8944f4d}
       verifier: {judge_model: checker/judge@4e6077c3, judge_min: 0.9, check_relevance: false}
 
+label:                                   # 3e. show the trained judge's doubt instead of acting on it
+  # Written after judge-extra had run on dev and on the everyday questions: there half of the answers it
+  # doubted were right, so withholding them costs too much. The gate decides whether the warning holds.
+  not-sure:
+    why: An answer the trained judge doubts is still shown, but marked "Not sure, please check this yourself".
+    goal: label
+    set: {verifier: {judge_model: checker/judge@4e6077c3, judge_min: 0.5, judge_warns: true}}
+
 chunks:                                  # 4. slowest: each trial embeds all 100 contracts again
   chunks-1200:
     why: Smaller chunks hold one clause each, so there are fewer neighbours.

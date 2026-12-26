@@ -81,6 +81,8 @@ class VerifierConfig(BaseModel):
     # both must agree; without it, this model replaces the LLM's check.
     judge_model: str = ""
     judge_min: float = Field(default=0.0, ge=0, lt=1)  # probability it needs; no default on purpose
+    # Below judge_min the statement is shown with a warning instead of being withheld.
+    judge_warns: bool = False
     window_chars: int = Field(default=600, ge=100)  # premise window; short premises suit NLI
     batch_size: int = Field(default=16, ge=1)
     max_length: int = Field(default=512, ge=64)
@@ -91,6 +93,10 @@ class VerifierConfig(BaseModel):
     def _judge_needs_a_limit(self) -> Self:
         if bool(self.judge_model) != (self.judge_min > 0):
             raise ValueError("set verifier.judge_model and verifier.judge_min together")
+        if self.judge_warns and not (self.judge_model and self.check_relevance):
+            raise ValueError(
+                "verifier.judge_warns needs judge_model, and check_relevance to withhold"
+            )
         return self
 
     @property

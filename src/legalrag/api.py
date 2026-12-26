@@ -77,6 +77,7 @@ class Status(BaseModel):
 class About(BaseModel):
     model: str
     result: GateResult | None  # None: nothing measured with these settings, so nothing is claimed
+    warns: bool = False  # are doubtful answers marked?
 
 
 # The page may load nothing from elsewhere and nothing may frame it. No inline script or style.
@@ -97,6 +98,7 @@ def create_app(
     model: str = "",
     model_state: Callable[[], ModelState] = lambda: "unknown",
     result: GateResult | None = None,
+    warns: bool = False,
 ) -> FastAPI:
     app = FastAPI(title="Redletter", version="0.1.0")
 
@@ -141,7 +143,7 @@ def create_app(
 
     @app.get("/about")
     def about() -> About:
-        return About(model=model, result=result)
+        return About(model=model, result=result, warns=warns)
 
     @app.get("/status")
     def status() -> Status:

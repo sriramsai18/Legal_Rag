@@ -40,13 +40,16 @@ ADDED_LATER = (
     ("verifier", "check_subject"),
     ("verifier", "judge_model"),
     ("verifier", "judge_min"),
+    ("verifier", "judge_warns"),
     ("rerank", "blend"),
     ("answer", "exact_quotes"),
     ("answer", "second_look"),
 )
 BASELINE = "baseline"
-Goal = Literal["accuracy", "safety"]
+Goal = Literal["accuracy", "safety", "label"]
 MIN_RISKY_PER_RIGHT = 2  # a safety trial must remove at least this many risky answers per right one
+MIN_LIFT = 2  # answers with a warning must be this many times as often not right as the others
+MAX_RIGHT_LABELLED = 0.15  # a warning on everything warns of nothing
 
 
 class Trial(BaseModel):
@@ -303,6 +306,12 @@ def is_risky(record: dict[str, Any]) -> bool:
     return bool(record["delivered"] and not is_right(record))
 
 
+def is_labelled(record: dict[str, Any]) -> bool:
+    """Shown with a warning on at least one of its statements."""
+    statements = record.get("statements") or ()
+    return bool(record["delivered"] and any(s["kept"] and s.get("doubted") for s in statements))
+
+
 @dataclass(frozen=True)
 class Score:
     n: int
@@ -316,6 +325,8 @@ class Score:
     cut_quotes: int
     hit: int
     llm_errors: int
+    labelled: int = 0  # shown with a warning
+    labelled_right: int = 0
 
 
 def score(records: Sequence[dict[str, Any]]) -> Score:
@@ -335,6 +346,8 @@ def score(records: Sequence[dict[str, Any]]) -> Score:
         cut_quotes=sum(r["cut_quotes"] for r in records),
         hit=sum(bool(r["retrieval"] and r["retrieval"]["hit"]) for r in answer),
         llm_errors=sum(r["status"] == "llm_error" for r in records),
+        labelled=sum(map(is_labelled, records)),
+        labelled_right=sum(is_labelled(r) and is_right(r) for r in records),
     )
 
 
@@ -345,6 +358,46 @@ def mcnemar_p(gained: int, lost: int) -> float:
         return 1.0
     tail = sum(comb(n, k) for k in range(min(gained, lost) + 1))
     return min(1.0, 2.0 * tail / float(2**n))
+
+
+def label_p(s: Score) -> float:
+    """One-sided Fisher test: could a warning on random answers hit this many that are not right?"""
+    hits = s.labelled - s.labelled_right
+    if not s.shown:
+        return 1.0
+    at_least = sum(
+        comb(s.risky, k) * comb(s.right, s.labelled - k)
+        for k in range(hits, min(s.risky, s.labelled) + 1)
+    )
+    return min(1.0, at_least / comb(s.shown, s.labelled))
+
+
+def label_problems(old: Score, new: Score) -> list[str]:
+    """Why the warning is not worth showing. Empty: it points at the answers that need a look."""
+    wrong, others = new.labelled - new.labelled_right, new.shown - new.labelled
+    outcomes = [(s.shown, s.right, s.risky, s.false_answers, s.llm_errors) for s in (old, new)]
+    return [
+        reason
+        for bad, reason in (
+            (outcomes[0] != outcomes[1], "the answers changed"),
+            (
+                not wrong or wrong * others < MIN_LIFT * (new.risky - wrong) * new.labelled,
+                "the warning does not point at the doubtful answers",
+            ),
+            (
+                new.labelled_right > MAX_RIGHT_LABELLED * new.right,
+                "too many right answers carry the warning",
+            ),
+        )
+        if bad
+    ]
+
+
+def label_counts(s: Score) -> str:
+    return (
+        f"- with the warning: {s.labelled} answers, {s.labelled_right} of them right; without it: "
+        f"{s.shown - s.labelled} answers, {s.right - s.labelled_right} right (p = {label_p(s):.3f})"
+    )
 
 
 @dataclass(frozen=True)
@@ -384,6 +437,11 @@ def compare(
         verdict = "REJECT: more risky answers shown"
     elif new.llm_errors > old.llm_errors:
         verdict = "REJECT: more LLM errors"
+    elif goal == "label":
+        problems = ["the answers changed"] if gained or lost else label_problems(old, new)
+        verdict = f"NO GAIN: {', '.join(problems)}" if problems else (
+            "WIN on dev for the warning: try it on the gate split"
+        )  # fmt: skip
     elif new.right < old.right and new.risky < old.risky:
         if goal == "safety" and _worth_it(old, new):
             verdict = (
@@ -496,12 +554,27 @@ SAFETY_RULE = (
 )
 
 
+LABEL_RULE = (
+    "Exactly as many right, risky and false answers as the baseline, because a warning changes no "
+    f"answer. Answers with the warning are not right at least {MIN_LIFT} times as often as the "
+    f"others (p < 0.05), and at most {MAX_RIGHT_LABELLED:.0%} of the right answers carry it."
+)
+
+
 def gate_rule(goal: Goal) -> str:
+    if goal == "label":
+        return LABEL_RULE
     return SAFETY_RULE if goal == "safety" else GATE_RULE
 
 
 def gate_verdict(base: Score, trial: Score, goal: Goal = "accuracy") -> str:
-    """``gate_rule``, fixed before the gate run. It confirms the dev win; it is no p-test."""
+    """``gate_rule``, fixed before the gate run. It confirms the dev win; it is no p-test, except
+    for a warning: dev asks less of it, because there it has too few answers to count."""
+    if goal == "label":
+        problems = label_problems(base, trial)
+        if label_p(trial) >= 0.05:
+            problems.append("could be luck")
+        return f"FAIL: {', '.join(problems)}" if problems else "PASS"
     if goal == "safety":
         reasons = [
             reason
@@ -575,6 +648,12 @@ def render_gate(name: str, base: Score, trial: Score, comparison: Comparison, ve
     goal: Goal = "accuracy") -> str:  # fmt: skip
     """Counts only: listing gate questions would invite tuning on them."""
     c = comparison
+    note = (
+        "The rule asks for the same direction as on dev, not for significance: with this few "
+        "questions a real but modest gain often has p > 0.05."
+    )
+    if goal == "label":
+        note = "The rule needs p < 0.05 here, because on dev it asks for the direction only."
 
     def line(label: str, s: Score) -> str:
         return (
@@ -601,9 +680,9 @@ def render_gate(name: str, base: Score, trial: Score, comparison: Comparison, ve
             f"(p = {c.p_right:.3f})",
             f"- risky answers: {len(c.risky_added)} added, {len(c.risky_removed)} removed "
             f"(p = {c.p_risky:.3f})",
+            *([label_counts(trial)] if goal == "label" else []),
             "",
-            "The rule asks for the same direction as on dev, not for significance: with this few "
-            "questions a real but modest gain often has p > 0.05.",
+            note,
             "",
         ]
     )
@@ -680,6 +759,7 @@ def render_group(
             f"(p = {c.p_right:.3f})",
             f"- risky answers added: {ids(c.risky_added)}; removed: {ids(c.risky_removed)} "
             f"(p = {c.p_risky:.3f})",
+            *([label_counts(row["score"])] if trial.goal == "label" else []),
             "",
         ]
     return "\n".join(out)

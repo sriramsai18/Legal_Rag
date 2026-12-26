@@ -30,10 +30,12 @@ from legalrag.eval.experiments import (
     compare,
     find_drift,
     gate_verdict,
+    label_p,
     load_trials,
     mcnemar_p,
     open_trials,
     promote,
+    render_gate,
     render_group,
     rollback,
     score,
@@ -158,6 +160,52 @@ def record(qid: str, outcome: str) -> dict[str, Any]:
         "citations_total": int(shown), "citations_supported": int(outcome in ("right", "cut")),
         "cut_quotes": int(outcome == "cut"), "retrieval": {"hit": True} if expected == "answer" else None,
     }  # fmt: skip
+
+
+def labelled(right: int, risky: int, marked_right: int, marked_risky: int) -> list[dict[str, Any]]:
+    """Shown answers, of which some carry the warning, and one correct refusal."""
+    rows = [record(f"r{i}", "right") for i in range(right)]
+    rows += [record(f"o{i}", "off") for i in range(risky)]
+    for row in [*rows[:marked_right], *rows[right : right + marked_risky]]:
+        row["statements"] = [{"kept": True, "doubted": True}, {"kept": False, "doubted": False}]
+    return [*rows, record("n", "refused")]
+
+
+@pytest.mark.parametrize(
+    ("marked_right", "marked_risky", "dev", "gate"),
+    [
+        (5, 5, "WIN", "PASS"),  # what dev and the everyday questions showed together
+        (3, 2, "WIN", "FAIL: could be luck"),
+        (0, 0, "NO GAIN: the warning does not point", "FAIL: the warning does not point"),
+        (6, 1, "NO GAIN: the warning does not point", "FAIL: the warning does not point"),
+        (9, 8, "NO GAIN: too many right", "FAIL: too many right"),
+    ],
+)
+def test_a_warning_must_point_at_the_doubtful_answers(
+    marked_right: int, marked_risky: int, dev: str, gate: str
+) -> None:
+    base, trial = labelled(55, 11, 0, 0), labelled(55, 11, marked_right, marked_risky)
+    result = compare(base, trial, "label")
+    assert result.verdict.startswith(dev)
+    verdict = gate_verdict(score(base), score(trial), "label")
+    assert verdict.startswith(gate)
+    report = render_gate("t", score(base), score(trial), result, verdict, "hash", "label")
+    assert (
+        f"with the warning: {marked_right + marked_risky} answers, {marked_right} of them" in report
+    )
+
+
+def test_a_warning_may_not_change_an_answer() -> None:
+    base, trial = labelled(55, 11, 0, 0), labelled(55, 11, 5, 5)
+    trial[-2] = {**trial[-2], "delivered": False, "status": "abstained"}
+    assert compare(base, trial, "label").verdict.startswith("NO GAIN: the answers changed")
+    assert gate_verdict(score(base), score(trial), "label").startswith("FAIL: the answers changed")
+
+
+def test_the_warnings_p_value_is_the_exact_one() -> None:
+    assert label_p(score(labelled(3, 1, 0, 1))) == pytest.approx(1 / 4)
+    assert label_p(score(labelled(2, 2, 0, 2))) == pytest.approx(1 / 6)
+    assert label_p(score([record("n", "refused")])) == 1.0
 
 
 def runs(base: str, trial: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

@@ -324,12 +324,32 @@ dev winner to the gate and, only with `--promote`, switches to it. If `ollama pu
 behind the name, its digest differs and everything is measured again instead of replayed. Every heal that
 reaches the gate uses those questions once more, so new ones are needed after several rounds.
 
+Both are commands that a person starts, not a service that runs by itself. `monitor` has run on real questions;
+the healing part is covered by tests with stand-in models, but no real drop has needed it yet.
+
+**Where people come in.** *In the loop:* a new setting goes live only when a person promotes it (unless `heal` is
+started with `--promote`), and people check a sample of the test questions. *On the loop:* answers that pass every
+check are shown without approval; a person gets the near misses afterwards and can undo a setting with `rollback`.
+
 **Trained checker (connected, off by default).** 228 contracts that no golden set uses give about 45,000
 labelled pairs for a judge ("does this clause answer the question?") and 60,000 for a reranker; 39 more
 contracts measure them. Both were trained on Kaggle; `training/README.md` has the steps and the scores. The
 trial group `checker` compares five ways to use them. They must win on dev and pass the gate like every other
 change. Settings name a model with the start of its weights' SHA-256 (`checker/judge@4e6077c3`), and other
 weights in that folder are refused, so results of two trainings cannot be mixed.
+
+None of the five went to the gate. On the everyday questions, which are not worded like the training data, all
+had fewer right answers than the current settings (18/30): `judge-extra` 17, `rank-and-judge-alone`, the best on
+dev, only 13.
+
+**Warning label (built, off until it passes the gate).** The judge is a poor censor but a useful doubter. Replayed
+on the recorded answers of dev and the everyday questions, it doubts 10 of the 66 answers shown, and 5 of those 10
+are not right, against 6 of the other 56. So the trial `label/not-sure` shows such an answer with "Not sure, please
+check this yourself" and also puts it into the review queue. It never adds, removes or changes an answer, and it
+does not catch everything: the one false answer among the 66 carries no warning. These two sets suggested the idea,
+so they cannot prove it. Rule for the gate, fixed before its run: the same answers as without the label, answers
+with the warning are not right at least twice as often as the others (one-sided Fisher test, p < 0.05), and at most
+15% of the right answers carry it.
 
 ## Stage 6: workflow and API
 
@@ -341,7 +361,7 @@ answered at a time.
 lookup --hit-> answer from the cache
 lookup --miss-> retrieve -> draft -> check --accepted-------------> compose
                                      check --nothing--> look_again -> compose   (at most once)
-compose --answered-> remember
+compose --answered-> remember, and -> escalate if the answer carries a warning
 compose --withheld-> escalate (review queue)
 ```
 
@@ -349,7 +369,8 @@ compose --withheld-> escalate (review queue)
   the served pipeline is the measured one.
 * `POST /ask` returns each statement with its contract, section, pages and the boxes of the quoted words, or
   `not_answered` with a reason. A failure is an HTTP error, never an answer.
-* Near misses go to a review queue (`GET /reviews`, `legalrag reviews`), where a person closes them.
+* Near misses, and answers with a warning, go to a review queue (`GET /reviews`, `legalrag reviews`), where a
+  person closes them. Decisions are recorded, not learned from automatically.
 * `GET /contracts/{id}/pages/{n}.png` and `/pdf` serve the pages for the UI.
 * The API has no accounts. It listens on this machine only and refuses unknown `Host` headers.
 * LangChain's cloud tracing is switched off in code, whatever the environment says.
@@ -365,6 +386,9 @@ compose --withheld-> escalate (review queue)
   Anything the app says itself, including "No clear answer", is never red.
 * **It can refuse.** A comparison with evidence for only one contract shows neither side, and offers to ask
   about that one alone. Questions with a near miss wait under "Questions to check" for a person.
+* **It can say "not sure"** (off until it passes the gate; `.\tasks.ps1 serve -Label` shows it). A solid red flag
+  has passed every check. A dashed one holds the contract's words too, but a second model doubts that they answer
+  the question.
 * **Only prepared contracts.** The app lists the 40 contracts in `config/library.yaml`, all from the dev split,
   so nobody can ask about a gate or test contract by accident (a test checks this). A new contract must
   be loaded first (`legalrag ingest`). The model needs no training for that. Scanned PDFs do not work, and

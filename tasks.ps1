@@ -17,7 +17,7 @@ Windows task runner (replaces the Makefile).   Usage:  .\tasks.ps1 <task> [optio
   eval-verified [-JudgeModel m]   Stage 3 end to end: rerank + structured answers + NLI check
   eval-stage3 [-JudgeModel m]     hybrid vs hybrid_rerank vs verified, each end to end (slow)
   eval-ablation [-JudgeModel m]   dense vs bm25 vs hybrid, each end to end (slow)
-  experiment -V2 -Group clause    compare settings on dev; groups: clause, relevance, second, rewrite, rank, checks, checker, chunks
+  experiment -V2 -Group clause    compare settings on dev; groups: clause, relevance, second, rewrite, rank, checks, checker, label, chunks
       -Only <trial> runs one trial; stop with Ctrl+C at any time, a re-run continues
       -Everyday instead of -V2: the same comparison on 40 questions in everyday words
   gate -V2 -Group clause -Only <trial>      run a dev winner ONCE on the gate split
@@ -28,6 +28,7 @@ Windows task runner (replaces the Makefile).   Usage:  .\tasks.ps1 <task> [optio
   monitor -V2                     ask 24 dev questions again: has the quality dropped?
   heal -V2                        monitor; after a drop, run the trials and the gate (add --promote to switch)
   serve -V2                       start Redletter and open it in the browser; Ctrl+C stops it
+  serve -Label                    the same with doubtful answers marked "Not sure" (not gated yet)
   opening -V2                     save the example answer that the app opens with again
   reviews -V2                     questions that were passed on to a person
       add -Limit 5 to try 5 questions first; -Final -Split test only for the one final test run
@@ -49,6 +50,7 @@ param(
     [switch]$Cache,
     [switch]$V2,
     [switch]$Everyday,
+    [switch]$Label,
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest
 )
 $ErrorActionPreference = "Stop"
@@ -56,6 +58,8 @@ if ($env:LEGALRAG_CONFIG -like "config\settings.*.yaml") { $env:LEGALRAG_CONFIG 
 Set-Location $PSScriptRoot
 if ($Everyday) {
     $env:LEGALRAG_CONFIG = "config\settings.everyday.yaml"
+} elseif ($Label) {
+    $env:LEGALRAG_CONFIG = "config\settings.label.yaml"
 } elseif ($V2) {
     $env:LEGALRAG_CONFIG = "config\settings.v2.yaml"
 } elseif (-not $env:LEGALRAG_CONFIG -and (Test-Path "config\settings.local.yaml")) {
@@ -127,7 +131,7 @@ switch ($Task) {
         Invoke-Native "uv" ($a + $Rest)
     }
     "experiment"   {
-        if (-not $Group) { Write-Error "usage: .\tasks.ps1 experiment -V2 -Group clause|relevance|second|rewrite|rank|checks|checker|chunks" }
+        if (-not $Group) { Write-Error "usage: .\tasks.ps1 experiment -V2 -Group clause|relevance|second|rewrite|rank|checks|checker|label|chunks" }
         $a = @("run", "legalrag", "experiment", $Group)
         if ($Only) { $a += @("--only", $Only) }
         if ($Limit -gt 0) { $a += @("--limit", $Limit) }

@@ -39,6 +39,9 @@ REASONS = {
 }
 
 
+SHOWN_WITH_WARNING = "shown_with_a_warning"  # reason in the review queue
+
+
 class BusyError(LegalRagError):
     """Another question is still being answered."""
 
@@ -57,6 +60,7 @@ class Statement(BaseModel):
     contract: str
     text: str
     exact_quote: bool
+    unsure: bool = False  # a second check doubts that it answers the question
     evidence: list[Evidence]
 
 
@@ -152,7 +156,10 @@ class AskService:
         return self._docs[doc_id]
 
     def _escalate(self, result: AnswerResult) -> int | None:
-        """Near misses go to a person. "Nothing found" is an answer in itself, so it does not."""
+        """Near misses and answers with a warning go to a person. "Nothing found" does not: it is
+        an answer in itself."""
+        if result.abstain_reason is None and any(s.kept and s.doubted for s in result.statements):
+            return self.reviews.add(result.question, result.doc_ids, SHOWN_WITH_WARNING)
         if result.abstain_reason in (None, "model_found_no_evidence"):
             return None
         return self.reviews.add(result.question, result.doc_ids, str(result.abstain_reason))
@@ -196,6 +203,7 @@ class AskService:
                 "steps_ms": {k: round(v, 1) for k, v in state.get("timings_ms", {}).items()},
                 "statements": len(result.statements),
                 "kept": sum(s.kept for s in result.statements),
+                "doubted": sum(s.kept and s.doubted for s in result.statements),
                 "withheld_because": [  # the part after ":" quotes the draft
                     why.split(":")[0]
                     for why in (s.withheld_because for s in result.statements)
@@ -230,6 +238,7 @@ class AskService:
             status="answered",
             message="\n\n".join(s.text for s in statements),
             statements=statements,
+            review_id=None if result.cached_from else state.get("review_id"),
         )
 
     def _statements(self, result: AnswerResult) -> list[Statement]:
@@ -260,7 +269,7 @@ class AskService:
             out.append(
                 Statement(
                     doc_id=s.doc_id, contract=title, text=s.text, exact_quote=exact,
-                    evidence=evidence,
+                    evidence=evidence, unsure=s.doubted,
                 )
             )  # fmt: skip
         return out

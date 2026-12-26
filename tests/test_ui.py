@@ -145,7 +145,9 @@ def test_status_and_about(mini_corpus: MiniCorpus, tmp_path: Path) -> None:
     )
     client = TestClient(app, base_url="http://localhost")
     assert client.get("/status").json() == {"state": "not_running", "model": "small:3b"}
-    assert client.get("/about").json() == {"model": "small:3b", "result": RESULT.model_dump()}
+    assert client.get("/about").json() == {
+        "model": "small:3b", "result": RESULT.model_dump(), "warns": False,
+    }  # fmt: skip
     plain = make_client(service, mini_corpus)
     assert plain.get("/about").json()["result"] is None
 

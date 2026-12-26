@@ -147,6 +147,7 @@ ollama pull gemma3:4b                         # about 3.3 GB, once
 .\tasks.ps1 experiment -V2 -Group checks      # rules in code, alone and with better ranking
 .\tasks.ps1 experiment -V2 -Group checker     # the two models trained on Kaggle (training\README.md)
 .\tasks.ps1 experiment -Everyday -Group checker   # the same trials on 40 questions in everyday words
+.\tasks.ps1 experiment -V2 -Group label       # mark answers that the trained judge doubts; also with -Everyday
 .\tasks.ps1 experiment -V2 -Group chunks      # embeds all contracts again for each trial
 ```
 A trial that says `WIN on dev` gets **one** run on the gate questions, and only a pass can be promoted. They
@@ -167,6 +168,7 @@ LLM replies are kept, so the same command continues. Run one command at a time.
 ```powershell
 .\tasks.ps1 setup                       # once: installs LangGraph and FastAPI
 .\tasks.ps1 serve -V2                   # starts Redletter and opens it (about 30 s); Ollama must be running
+.\tasks.ps1 serve -Label                # the same with doubtful answers marked "Not sure" (not gated yet)
 .\tasks.ps1 reviews -V2                 # questions it refused although a clause came close
 .\tasks.ps1 monitor -V2                 # 24 questions asked again; exit code 1 after a drop
 .\tasks.ps1 heal -V2                    # monitor, then trials and gate if the quality dropped

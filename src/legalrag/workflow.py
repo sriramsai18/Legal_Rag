@@ -3,7 +3,7 @@
     lookup --hit-> END
     lookup --miss-> retrieve -> draft -> check --accepted-------------> compose
                                          check --nothing--> look_again -> compose   (at most once)
-    compose --answered-> remember -> END
+    compose --answered-> remember -> END, or -> escalate if it carries a warning
     compose --withheld-> escalate -> END
 
 The nodes call the same functions as ``answer_verified``, which the evaluation measures, so the
@@ -139,6 +139,10 @@ def build_workflow(parts: Parts) -> Any:
     def after_compose(state: AskState) -> Literal["remember", "escalate"]:
         return "remember" if state["result"].status == "ok" else "escalate"
 
+    def after_remember(state: AskState) -> Literal["done", "escalate"]:
+        doubted = any(s.kept and s.doubted for s in state["result"].statements)
+        return "escalate" if doubted else "done"
+
     graph: Any = StateGraph(AskState)
     for name, step in (
         ("lookup", lookup), ("retrieve", retrieve), ("draft", draft), ("check", check),
@@ -157,7 +161,7 @@ def build_workflow(parts: Parts) -> Any:
     graph.add_conditional_edges(
         "compose", after_compose, {"remember": "remember", "escalate": "escalate"}
     )
-    graph.add_edge("remember", END)
+    graph.add_conditional_edges("remember", after_remember, {"done": END, "escalate": "escalate"})
     graph.add_edge("escalate", END)
     return graph.compile()
 

@@ -1,0 +1,10 @@
+# Redletter with the warning label, to look at it before it has passed the gate:
+#   .\tasks.ps1 serve -Label
+# An answer that the trained judge doubts is marked "Not sure, please check this yourself". The answers
+# themselves are those of -V2. Not for experiments: there the trial label/not-sure sets the same.
+extends: settings.v2.yaml
+
+verifier:
+  judge_model: checker/judge@4e6077c3
+  judge_min: 0.5
+  judge_warns: true

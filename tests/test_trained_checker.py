@@ -66,6 +66,52 @@ def test_the_judge_can_replace_the_llm_check(mini_corpus: MiniCorpus) -> None:
     assert all(s.answers_question is None for s in result.statements)
 
 
+WARNS = VerifierConfig(judge_model=JUDGE, judge_min=0.5, judge_warns=True)
+
+
+@pytest.mark.parametrize(("probability", "doubted"), [(0.5, False), (0.49, True)])
+def test_a_warning_changes_the_label_and_nothing_else(
+    mini_corpus: MiniCorpus, probability: float, doubted: bool
+) -> None:
+    plain = ask(mini_corpus, None, VerifierConfig(), governing_law_llm())
+    judge = FixedJudge(probability)
+    warned = ask(mini_corpus, judge, WARNS, governing_law_llm())
+    assert plain.abstain_reason is None and warned.resolved == plain.resolved
+    label = {"doubted", "judge_score"}
+    assert [s.model_dump(exclude=label) for s in warned.statements] == [
+        s.model_dump(exclude=label) for s in plain.statements
+    ]
+    assert {s.doubted for s in warned.statements if s.kept} == {doubted}
+
+
+def test_what_the_llm_check_rejects_stays_hidden_and_unlabelled(mini_corpus: MiniCorpus) -> None:
+    judge = FixedJudge(0.99)
+    result = ask(mini_corpus, judge, WARNS, governing_law_llm(irrelevant="law"))
+    assert result.abstain_reason == "no_statement_answers_the_question"
+    assert not judge.asked and not any(s.doubted for s in result.statements)
+
+
+def test_a_warning_needs_a_judge_and_the_check_that_withholds(mini_corpus: MiniCorpus) -> None:
+    for bad in (
+        {"judge_warns": True},
+        {"judge_model": JUDGE, "judge_min": 0.5, "judge_warns": True, "check_relevance": False},
+    ):
+        with pytest.raises(ValidationError, match="judge_warns"):
+            VerifierConfig.model_validate(bad)
+    with pytest.raises(ConfigError, match="not loaded"):  # never silently without the warning
+        ask(mini_corpus, None, WARNS, governing_law_llm())
+
+
+def test_the_preview_settings_are_the_trial_and_the_app_leaves_it_off() -> None:
+    settings = load_settings(ROOT / "config" / "settings.v2.yaml")
+    assert not settings.verifier.judge_warns
+    (trial,) = load_trials(ROOT / "config" / "experiments.yaml", "label")
+    assert trial.goal == "label"
+    preview = load_settings(ROOT / "config" / "settings.label.yaml")
+    assert apply_trial(settings, trial) == preview
+    assert trial_key(preview, "g", "c", None) != trial_key(settings, "g", "c", None)
+
+
 def test_a_missing_judge_is_an_error_and_not_a_skipped_check(mini_corpus: MiniCorpus) -> None:
     verify = VerifierConfig(judge_model=JUDGE, judge_min=0.9, check_relevance=False)
     with pytest.raises(ConfigError, match="not loaded"):

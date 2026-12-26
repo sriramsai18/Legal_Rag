@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 from legalrag.api import create_app
 from legalrag.cache.semantic import SemanticCache
-from legalrag.config import AnswerConfig, CacheConfig
+from legalrag.config import AnswerConfig, CacheConfig, VerifierConfig
 from legalrag.errors import LLMError
 from legalrag.generation.verified import answer_verified
 from legalrag.review import ReviewQueue
@@ -121,6 +121,46 @@ def test_a_second_look_uses_other_excerpts_and_runs_once(
         assert len({r.chunk.chunk_id for r in direct.retrieved}) == len(direct.retrieved)
         outcomes.append(direct.status)
     assert outcomes == ["abstained", "ok"]
+
+
+@pytest.mark.parametrize("probability", [0.9, 0.1])
+def test_an_answer_with_a_warning_is_shown_marked_and_queued(
+    mini_corpus: MiniCorpus, tmp_path: Path, probability: float
+) -> None:
+    class Judge:
+        name = "judge"
+
+        def score(self, _query: str, texts: Any) -> list[float]:
+            return [probability] * len(texts)
+
+    parts = make_parts(
+        mini_corpus,
+        governing_law_llm(),
+        SemanticCache(tmp_path / "a.sqlite3", mini_corpus.embedder, "f", CacheConfig()),
+    )
+    verify = VerifierConfig(judge_model="m", judge_min=0.5, judge_warns=True)
+    checks = dataclasses.replace(parts.stage3, verify=verify, judge=Judge())
+    service = AskService(
+        dataclasses.replace(parts, stage3=checks), mini_corpus.settings.canonical_dir,
+        ReviewQueue(tmp_path / "reviews.sqlite3"), Tracer(tmp_path / "traces"),
+    )  # fmt: skip
+    client = make_client(service, mini_corpus)
+    ask = {"question": QUESTION, "doc_ids": ["contract_texas"]}
+    first, again = (client.post("/ask", json=ask).json() for _ in range(2))
+    doubted = probability < 0.5
+    for body in (first, again):  # the warning survives the cache
+        assert body["status"] == "answered"
+        assert [s["unsure"] for s in body["statements"]] == [doubted]
+    assert again["cached"] and again["review_id"] is None
+    queue = client.get("/reviews").json()
+    assert [(r["reason"], r["times_asked"]) for r in queue] == (
+        [("shown_with_a_warning", 1)] if doubted else []
+    )
+    assert first["review_id"] == (queue[0]["id"] if doubted else None)
+    assert [t["doubted"] for t in traces(tmp_path)] == [int(doubted)] * 2
+    if doubted:
+        done = client.post(f"/reviews/{first['review_id']}", json={"decision": "answer_right"})
+        assert done.status_code == 200 and client.get("/reviews").json() == []
 
 
 def test_an_answer_shows_where_its_words_stand(mini_corpus: MiniCorpus, tmp_path: Path) -> None:

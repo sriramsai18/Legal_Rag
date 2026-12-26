@@ -117,6 +117,13 @@ def complete_statement(statement: CheckedStatement, text_of: dict[str, str]) -> 
             return
 
 
+def judge_agrees(
+    question: str, statement: CheckedStatement, judge: Reranker, stage3: Stage3
+) -> bool:
+    statement.judge_score = round(judge.score(question, [for_judge(statement.text)])[0], 4)
+    return statement.judge_score >= stage3.verify.judge_min
+
+
 def check_statements(
     question: str,
     statements: list[CheckedStatement],
@@ -153,9 +160,8 @@ def check_statements(
         if s.kept:
             s.withheld_because = rule_problem(question, s, text_of, stage3)
             s.kept = s.withheld_because is None
-        if s.kept and stage3.judge:  # before the LLM: it is faster, and one "no" is enough
-            s.judge_score = round(stage3.judge.score(question, [for_judge(s.text)])[0], 4)
-            s.kept = s.judge_score >= stage3.verify.judge_min
+        if s.kept and stage3.judge and not stage3.verify.judge_warns:
+            s.kept = judge_agrees(question, s, stage3.judge, stage3)  # first: faster than the LLM
         judged = without_number(s.text) if stage3.answer.exact_quotes else s.text
         if s.kept and stage3.verify.check_relevance:
             verdict = check_relevance(llm, question, judged, stage3.verify.relevance_prompt)
@@ -171,6 +177,8 @@ def check_statements(
                 ).answers_question
                 for judge in stage3.second
             )
+        if s.kept and stage3.judge and stage3.verify.judge_warns:  # changes nothing but the label
+            s.doubted = not judge_agrees(question, s, stage3.judge, stage3)
 
 
 def render_statements(
